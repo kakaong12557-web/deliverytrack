@@ -1,11 +1,30 @@
+import { ClipboardList, Package, Truck } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { InfoIcon } from "lucide-react";
-import { FetchDataSteps } from "@/components/tutorial/fetch-data-steps";
-import { Suspense } from "react";
 
-async function UserDetails() {
+const modules = [
+  {
+    title: "Orders",
+    description:
+      "A workspace for customer orders, order details, and order progress.",
+    icon: ClipboardList,
+  },
+  {
+    title: "Products & inventory",
+    description:
+      "A place to manage product records, categories, and stock information.",
+    icon: Package,
+  },
+  {
+    title: "Deliveries",
+    description:
+      "Record delivery assignments and monitor status changes. Live GPS and external logistics tracking are not included.",
+    icon: Truck,
+  },
+];
+
+export default async function ProtectedPage() {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
 
@@ -13,31 +32,51 @@ async function UserDetails() {
     redirect("/auth/login");
   }
 
-  return JSON.stringify(data.claims, null, 2);
-}
-
-export default function ProtectedPage() {
   return (
-    <div className="flex-1 w-full flex flex-col gap-12">
-      <div className="w-full">
-        <div className="bg-accent text-sm p-3 px-5 rounded-md text-foreground flex gap-3 items-center">
-          <InfoIcon size="16" strokeWidth={2} />
-          This is a protected page that you can only see as an authenticated
-          user
-        </div>
+    <section className="space-y-10">
+      <header className="space-y-3">
+        <p className="text-sm font-medium uppercase tracking-[0.16em] text-muted-foreground">
+          Workspace
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
+        <p className="max-w-2xl text-muted-foreground">
+          Welcome to DeliveryTrack. This is the clean starting point for the
+          sales, inventory, and delivery management system.
+        </p>
+      </header>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        {modules.map((module) => {
+          const Icon = module.icon;
+
+          return (
+            <article
+              key={module.title}
+              className="rounded-xl border border-border bg-card p-5"
+            >
+              <div className="mb-5 grid size-10 place-items-center rounded-lg bg-muted">
+                <Icon className="size-5 text-foreground" aria-hidden="true" />
+              </div>
+              <h2 className="font-semibold">{module.title}</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                {module.description}
+              </p>
+              <p className="mt-5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Ready for implementation
+              </p>
+            </article>
+          );
+        })}
       </div>
-      <div className="flex flex-col gap-2 items-start">
-        <h2 className="font-bold text-2xl mb-4">Your user details</h2>
-        <pre className="text-xs font-mono p-3 rounded border max-h-32 overflow-auto">
-          <Suspense>
-            <UserDetails />
-          </Suspense>
-        </pre>
+
+      <div className="rounded-xl border border-dashed border-border p-6">
+        <h2 className="font-semibold">Development workspace</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+          The starter demonstration and sample-data tutorial have been removed.
+          Application tables, access policies, and workflows will be added
+          against the approved system requirements.
+        </p>
       </div>
-      <div>
-        <h2 className="font-bold text-2xl mb-4">Next steps</h2>
-        <FetchDataSteps />
-      </div>
-    </div>
+    </section>
   );
 }

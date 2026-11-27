@@ -1,58 +1,94 @@
-import { DeployButton } from "@/components/deploy-button";
-import { EnvVarWarning } from "@/components/env-var-warning";
-import { AuthButton } from "@/components/auth-button";
-import { Hero } from "@/components/hero";
-import { ThemeSwitcher } from "@/components/theme-switcher";
-import { ConnectSupabaseSteps } from "@/components/tutorial/connect-supabase-steps";
-import { SignUpUserSteps } from "@/components/tutorial/sign-up-user-steps";
-import { hasEnvVars } from "@/lib/utils";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { AuthButton } from "@/components/auth-button";
+import { EnvVarWarning } from "@/components/env-var-warning";
+import { ThemeSwitcher } from "@/components/theme-switcher";
+import { hasEnvVars } from "@/lib/utils";
+
+const areas = [
+  {
+    title: "Orders",
+    description: "Keep customer orders and order details organized.",
+  },
+  {
+    title: "Products & inventory",
+    description: "Maintain product information, categories, and stock records.",
+  },
+  {
+    title: "Deliveries",
+    description:
+      "Record delivery assignments and status updates without live GPS tracking.",
+  },
+];
+
 export default function Home() {
   return (
-    <main className="min-h-screen flex flex-col items-center">
-      <div className="flex-1 w-full flex flex-col gap-20 items-center">
-        <nav className="w-full flex justify-center border-b border-b-foreground/10 h-16">
-          <div className="w-full max-w-5xl flex justify-between items-center p-3 px-5 text-sm">
-            <div className="flex gap-5 items-center font-semibold">
-              <Link href={"/"}>Next.js Supabase Starter</Link>
-              <div className="flex items-center gap-2">
-                <DeployButton />
-              </div>
-            </div>
-            {!hasEnvVars ? (
-              <EnvVarWarning />
-            ) : (
-              <Suspense>
-                <AuthButton />
-              </Suspense>
-            )}
-          </div>
-        </nav>
-        <div className="flex-1 flex flex-col gap-20 max-w-5xl p-5">
-          <Hero />
-          <main className="flex-1 flex flex-col gap-6 px-4">
-            <h2 className="font-medium text-xl mb-4">Next steps</h2>
-            {hasEnvVars ? <SignUpUserSteps /> : <ConnectSupabaseSteps />}
-          </main>
+    <main className="min-h-screen bg-background">
+      <header className="border-b border-border/70">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
+          <Link href="/" className="flex items-center gap-3 font-semibold">
+            <span className="grid size-9 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+              DT
+            </span>
+            <span>DeliveryTrack</span>
+          </Link>
+
+          {!hasEnvVars ? (
+            <EnvVarWarning />
+          ) : (
+            <Suspense>
+              <AuthButton />
+            </Suspense>
+          )}
+        </div>
+      </header>
+
+      <section className="mx-auto flex min-h-[calc(100vh-9rem)] max-w-6xl flex-col justify-center px-5 py-16">
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+          Sales · Inventory · Delivery
+        </p>
+        <h1 className="mt-5 max-w-4xl text-4xl font-semibold tracking-tight sm:text-6xl">
+          Keep every order moving.
+        </h1>
+        <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
+          DeliveryTrack is the foundation for managing sales, organizing
+          inventory, and recording delivery progress in one workspace.
+        </p>
+
+        <div className="mt-9 flex flex-wrap items-center gap-3">
+          <Link
+            href="/protected"
+            className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            Open workspace
+          </Link>
+          <Link
+            href="/auth/login"
+            className="inline-flex h-11 items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:bg-accent"
+          >
+            Sign in
+          </Link>
         </div>
 
-        <footer className="w-full flex items-center justify-center border-t mx-auto text-center text-xs gap-8 py-16">
-          <p>
-            Powered by{" "}
-            <a
-              href="https://supabase.com/?utm_source=create-next-app&utm_medium=template&utm_term=nextjs"
-              target="_blank"
-              className="font-bold hover:underline"
-              rel="noreferrer"
-            >
-              Supabase
-            </a>
-          </p>
+        <div className="mt-16 grid gap-4 border-t border-border/70 pt-8 sm:grid-cols-3">
+          {areas.map((area) => (
+            <article key={area.title} className="space-y-2">
+              <h2 className="font-semibold">{area.title}</h2>
+              <p className="text-sm leading-6 text-muted-foreground">
+                {area.description}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <footer className="border-t border-border/70">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-6 text-sm text-muted-foreground">
+          <span>DeliveryTrack</span>
           <ThemeSwitcher />
-        </footer>
-      </div>
+        </div>
+      </footer>
     </main>
   );
 }
