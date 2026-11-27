@@ -1,57 +1,90 @@
-# DeliveryTrack
+# HPCoTrack
 
-DeliveryTrack is a web-based sales, inventory, and delivery tracking system. This repository contains the application foundation and Supabase authentication setup.
+HPCoTrack is a web-based sales, inventory, and delivery tracking system for Hawaiian-Philippine Company.
 
-## Technology
+## Stack
 
 - Next.js App Router and TypeScript
 - Supabase Auth and PostgreSQL
-- Tailwind CSS and reusable UI components
+- Row Level Security (RLS)
+- Tailwind CSS
 
-## Getting started
+## Implemented modules
 
-1. Install the dependencies:
+### Customer
+- Customer registration and profile creation
+- Product catalog and availability
+- Customer order creation
+- Order history and delivery status
 
-   ```bash
-   npm install
-   ```
+### Administrator and staff
+- Dashboard overview
+- Product management
+- Customer records
+- Order processing and cancellation
+- Stock-in and stock-out recording
+- Delivery assignment
+- User role and account-status management (administrator only)
+- Basic sales, order, inventory, and delivery summaries
 
-2. Create a local environment file from the example:
+### Delivery personnel
+- View assigned deliveries
+- View customer contact and delivery address
+- Record in-transit, delivered, or failed status
+- Add delivery remarks
 
-   ```bash
-   cp .env.example .env.local
-   ```
+Delivery tracking records assignments and status. Live vehicle GPS tracking and third-party logistics tracking are outside the project scope. Payment processing and payment-method management are not included.
 
-3. Set the Supabase project URL and publishable key in `.env.local`:
+## Local setup
 
-   ```env
-   NEXT_PUBLIC_SUPABASE_URL=your-supabase-project-url
-   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
-   ```
-
-   Get these values from the Supabase project's **Connect** panel. Never put a Supabase service-role or secret key in a browser-exposed variable.
-
-4. Start the development server:
-
-   ```bash
-   npm run dev
-   ```
-
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env.local`.
+3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+4. Start the app with `npm run dev`.
 5. Open [http://localhost:3000](http://localhost:3000).
 
-## Available scripts
+## Database
 
-- `npm run dev` — start the local development server
-- `npm run build` — create a production build
-- `npm run start` — run the production build
-- `npm run lint` — run ESLint
+The Supabase project contains the HPCoTrack schema. The generated TypeScript definitions are in `lib/database.types.ts`.
 
-## Application foundation
+Core tables:
 
-The starter-kit demonstration content has been removed. The project keeps the Supabase browser/server clients, cookie-based session refresh, and authentication routes. The protected workspace is now a clean DeliveryTrack starting point.
+- `profiles` — application role and account status; credentials remain in Supabase Auth
+- `customers` — customer contact and address details
+- `products` — product catalog and prices
+- `inventory` — current stock levels
+- `customer_orders` — customer orders and processing status
+- `order_details` — product line items and price snapshots
+- `stock_transactions` — auditable stock-in and stock-out history
+- `deliveries` — delivery assignment, tracking number, schedule, address, and status
 
-Business tables and workflows will be introduced as the system requirements are implemented. Delivery records will store and monitor delivery information and status; real-time vehicle GPS tracking and external third-party logistics tracking are outside the project scope. Payment method features are not part of the system.
+All application tables in exposed `public` schema have RLS enabled. Order placement and stock changes are handled transactionally by PostgreSQL functions and triggers.
 
-## Database changes
+## Initial administrator setup
 
-Use reviewed SQL migrations for application schema changes. Keep credentials out of source control and use the Supabase publishable key in the client application with appropriate Row Level Security policies.
+Public registration always creates a customer account. It never accepts a role from the sign-up form.
+
+1. Register using the intended administrator email address.
+2. Confirm the account through the email link.
+3. In the Supabase SQL Editor, run this statement with the same email address:
+
+   ```sql
+   update public.profiles
+   set role = 'admin'
+   where id = (
+     select id from auth.users
+     where lower(email) = lower('admin@example.com')
+   );
+   ```
+
+4. Sign out and sign in again so the application reloads the account role.
+
+Administrators can assign `staff` and `delivery` roles to other registered accounts in the Users section. Roles are stored in `profiles.role`, not in user-editable metadata.
+
+## Security
+
+- Never put Supabase service-role or secret keys in a `NEXT_PUBLIC_*` variable.
+- Enforce access using database RLS and server-side role checks; hiding a UI control is not access control.
+- Use the publishable key in browser and server clients.
+- Do not store user passwords in application tables.
+- Do not add payment, live GPS, external logistics, payroll, accounting, or forecasting features to this project scope.

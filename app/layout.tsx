@@ -9,10 +9,10 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  applicationName: "DeliveryTrack",
-  title: "DeliveryTrack | Sales, Inventory & Delivery",
+  applicationName: "HPCoTrack",
+  title: "HPCoTrack | Sales, Inventory & Delivery",
   description:
-    "A web-based workspace for sales, inventory, and delivery tracking.",
+    "A web-based sales, inventory, and delivery tracking system for Hawaiian-Philippine Company.",
 };
 
 const geistSans = Geist({
@@ -29,12 +29,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.className} antialiased`}>
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
           {children}
         </ThemeProvider>
       </body>

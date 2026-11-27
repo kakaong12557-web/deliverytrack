@@ -1,80 +1,48 @@
-import { ClipboardList, Package, Truck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { AdminDashboard } from "@/components/dashboard/admin-dashboard";
+import { CustomerDashboard } from "@/components/dashboard/customer-dashboard";
+import { DeliveryDashboard } from "@/components/dashboard/delivery-dashboard";
+import type { AppRole } from "@/components/dashboard/types";
 
-const modules = [
-  {
-    title: "Orders",
-    description: "Customer orders, order details, and order progress.",
-    icon: ClipboardList,
-  },
-  {
-    title: "Products & inventory",
-    description: "Product records, categories, and stock information.",
-    icon: Package,
-  },
-  {
-    title: "Deliveries",
-    description: "Delivery assignments and recorded status updates.",
-    icon: Truck,
-  },
-];
-
-async function AuthenticatedDashboard() {
+async function AuthenticatedWorkspace() {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getClaims();
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
 
-  if (error || !data?.claims) {
+  const userId = claimsData?.claims?.sub;
+  if (claimsError || typeof userId !== "string") {
     redirect("/auth/login");
   }
 
-  return (
-    <section className="space-y-7 sm:space-y-9">
-      <header className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground sm:text-sm">
-          Workspace
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Dashboard
-        </h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-          Manage sales, inventory, and delivery progress from one workspace.
-        </p>
-      </header>
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("id,username,role,status")
+    .eq("id", userId)
+    .maybeSingle();
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-        {modules.map((module) => {
-          const Icon = module.icon;
+  if (profileError || !profile || !profile.status) {
+    redirect("/auth/login");
+  }
 
-          return (
-            <article
-              key={module.title}
-              className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5"
-            >
-              <div className="mb-4 grid size-10 place-items-center rounded-lg bg-muted">
-                <Icon className="size-5 text-foreground" aria-hidden="true" />
-              </div>
-              <h2 className="font-semibold">{module.title}</h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                {module.description}
-              </p>
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
+  const role = profile.role as AppRole;
+  const displayName = profile.username || "User";
+
+  if (role === "admin" || role === "staff") {
+    return <AdminDashboard userId={userId} role={role} displayName={displayName} />;
+  }
+
+  if (role === "delivery") {
+    return <DeliveryDashboard userId={userId} displayName={displayName} />;
+  }
+
+  return <CustomerDashboard userId={userId} displayName={displayName} />;
 }
 
-function DashboardFallback() {
+function WorkspaceFallback() {
   return (
-    <div
-      className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground sm:p-6"
-      role="status"
-      aria-live="polite"
-    >
+    <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground" role="status">
       Loading workspace...
     </div>
   );
@@ -82,8 +50,8 @@ function DashboardFallback() {
 
 export default function ProtectedPage() {
   return (
-    <Suspense fallback={<DashboardFallback />}>
-      <AuthenticatedDashboard />
+    <Suspense fallback={<WorkspaceFallback />}>
+      <AuthenticatedWorkspace />
     </Suspense>
   );
 }

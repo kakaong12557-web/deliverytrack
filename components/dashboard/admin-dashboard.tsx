@@ -1,0 +1,765 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { formatCurrency, formatDate } from "@/lib/format";
+import type {
+  AppRole,
+  Customer,
+  CustomerOrder,
+  Delivery,
+  OrderDetail,
+  ProductWithStock,
+  Profile,
+  StockTransaction,
+} from "./types";
+import {
+  EmptyState,
+  Notice,
+  SectionHeading,
+  StatusBadge,
+  buttonClass,
+  fieldClass,
+  secondaryButtonClass,
+} from "./shared";
+
+type Section =
+  | "overview"
+  | "products"
+  | "orders"
+  | "inventory"
+  | "deliveries"
+  | "customers"
+  | "users"
+  | "reports";
+
+const sections: { id: Section; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "products", label: "Products" },
+  { id: "orders", label: "Orders" },
+  { id: "inventory", label: "Inventory" },
+  { id: "deliveries", label: "Deliveries" },
+  { id: "customers", label: "Customers" },
+  { id: "users", label: "Users" },
+  { id: "reports", label: "Reports" },
+];
+
+export function AdminDashboard({
+  userId,
+  role,
+  displayName,
+}: {
+  userId: string;
+  role: "admin" | "staff";
+  displayName: string;
+}) {
+  const supabase = useMemo(() => createClient(), []);
+  const [section, setSection] = useState<Section>("overview");
+  const [products, setProducts] = useState<ProductWithStock[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [transactions, setTransactions] = useState<StockTransaction[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    const [
+      productResult,
+      inventoryResult,
+      customerResult,
+      orderResult,
+      detailResult,
+      deliveryResult,
+      profileResult,
+      transactionResult,
+    ] = await Promise.all([
+      supabase.from("products").select("*").order("product_name").limit(200),
+      supabase.from("inventory").select("*").limit(500),
+      supabase.from("customers").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("customer_orders").select("*").order("order_date", { ascending: false }).limit(200),
+      supabase.from("order_details").select("*").limit(1000),
+      supabase.from("deliveries").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("profiles").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("stock_transactions").select("*").order("transaction_date", { ascending: false }).limit(100),
+    ]);
+
+    const firstError =
+      productResult.error ??
+      inventoryResult.error ??
+      customerResult.error ??
+      orderResult.error ??
+      detailResult.error ??
+      deliveryResult.error ??
+      profileResult.error ??
+      transactionResult.error;
+
+    if (firstError) {
+      setError(firstError.message);
+      setLoading(false);
+      return;
+    }
+
+    const stockByProduct = new Map(
+      (inventoryResult.data ?? []).map((item) => [item.product_id, item.current_stock]),
+    );
+
+    setProducts(
+      (productResult.data ?? []).map((product) => ({
+        ...product,
+        current_stock: stockByProduct.get(product.product_id) ?? 0,
+      })),
+    );
+    setCustomers(customerResult.data ?? []);
+    setOrders(orderResult.data ?? []);
+    setOrderDetails(detailResult.data ?? []);
+    setDeliveries(deliveryResult.data ?? []);
+    setProfiles(profileResult.data ?? []);
+    setTransactions(transactionResult.data ?? []);
+    setLoading(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const lowStockProducts = products.filter(
+    (product) => product.current_stock <= product.reorder_level,
+  );
+  const activeDeliveries = deliveries.filter(
+    (delivery) => !["delivered", "failed", "cancelled"].includes(delivery.delivery_status),
+  );
+  const deliveredSales = orders
+    .filter((order) => order.order_status === "delivered")
+    .reduce((total, order) => total + order.total_amount, 0);
+  const deliveryProfiles = profiles.filter(
+    (profile) => profile.role === "delivery" && profile.status,
+  );
+  const visibleSections = sections.filter(
+    (item) => item.id !== "users" || role === "admin",
+  );
+
+  const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const name = String(form.get("product_name") ?? "").trim();
+    const description = String(form.get("description") ?? "").trim();
+    const unitPrice = Number(form.get("unit_price"));
+    const reorderLevel = Number(form.get("reorder_level"));
+
+    if (!name || !Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isInteger(reorderLevel) || reorderLevel < 0) {
+      setError("Enter a product name, valid price, and non-negative reorder level.");
+      setSaving(false);
+      return;
+    }
+
+    const { error: insertError } = await supabase.from("products").insert({
+      product_name: name,
+      description,
+      unit_price: unitPrice,
+      reorder_level: reorderLevel,
+    });
+
+    if (insertError) {
+      setError(insertError.message);
+    } else {
+      formElement.reset();
+      setNotice("Product added.");
+      await loadData();
+    }
+    setSaving(false);
+  };
+
+  const toggleProduct = async (product: ProductWithStock) => {
+    setError(null);
+    const { error: updateError } = await supabase
+      .from("products")
+      .update({ status: !product.status })
+      .eq("product_id", product.product_id);
+
+    if (updateError) setError(updateError.message);
+    else {
+      setNotice(product.status ? "Product deactivated." : "Product activated.");
+      await loadData();
+    }
+  };
+
+  const recordStock = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const form = new FormData(event.currentTarget);
+    const productId = String(form.get("product_id") ?? "");
+    const transactionType = String(form.get("transaction_type") ?? "");
+    const quantity = Number(form.get("quantity"));
+    const remarks = String(form.get("remarks") ?? "").trim();
+
+    if (!productId || !["stock_in", "stock_out"].includes(transactionType) || !Number.isInteger(quantity) || quantity < 1) {
+      setError("Select a product and enter a valid quantity.");
+      setSaving(false);
+      return;
+    }
+
+    const { error: rpcError } = await supabase.rpc("record_stock_transaction", {
+      p_product_id: productId,
+      p_transaction_type: transactionType,
+      p_quantity: quantity,
+      p_remarks: remarks || undefined,
+    });
+
+    if (rpcError) setError(rpcError.message);
+    else {
+      formElement.reset();
+      setNotice("Inventory updated.");
+      await loadData();
+    }
+    setSaving(false);
+  };
+
+  const changeOrderStatus = async (orderId: string, nextStatus: string) => {
+    setError(null);
+    setNotice(null);
+    const { error: rpcError } = await supabase.rpc("update_order_status", {
+      p_order_id: orderId,
+      p_new_status: nextStatus,
+    });
+    if (rpcError) setError(rpcError.message);
+    else {
+      setNotice("Order status updated.");
+      await loadData();
+    }
+  };
+
+  const assignDelivery = async (deliveryId: string, userIdToAssign: string) => {
+    if (!userIdToAssign) return;
+    setError(null);
+    setNotice(null);
+    const { error: rpcError } = await supabase.rpc("assign_delivery", {
+      p_delivery_id: deliveryId,
+      p_delivery_user_id: userIdToAssign,
+    });
+    if (rpcError) setError(rpcError.message);
+    else {
+      setNotice("Delivery assigned.");
+      await loadData();
+    }
+  };
+
+  const updateProfile = async (
+    profileId: string,
+    updates: { role?: AppRole; status?: boolean },
+  ) => {
+    setError(null);
+    setNotice(null);
+    const { error: updateError } = await supabase
+      .from("profiles")
+      .update(updates)
+      .eq("id", profileId);
+    if (updateError) setError(updateError.message);
+    else {
+      setNotice("User account updated.");
+      await loadData();
+    }
+  };
+
+  const customerForOrder = (order: CustomerOrder) =>
+    customers.find((customer) => customer.customer_id === order.customer_id);
+
+  const renderOverview = () => (
+    <div className="space-y-6">
+      <SectionHeading title="Overview" description="Current sales, inventory, orders, and delivery activity." />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: "Delivered sales", value: formatCurrency(deliveredSales) },
+          { label: "Orders", value: String(orders.length) },
+          { label: "Customers", value: String(customers.length) },
+          { label: "Low-stock products", value: String(lowStockProducts.length) },
+        ].map((item) => (
+          <article key={item.label} className="rounded-xl border border-border bg-card p-4">
+            <p className="text-sm text-muted-foreground">{item.label}</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">{item.value}</p>
+          </article>
+        ))}
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <section className="space-y-3">
+          <SectionHeading title="Recent orders" />
+          {orders.slice(0, 5).length === 0 ? (
+            <EmptyState>No orders have been placed.</EmptyState>
+          ) : (
+            <div className="space-y-2">
+              {orders.slice(0, 5).map((order) => (
+                <div key={order.order_id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      #{order.order_no} · {customerForOrder(order)?.customer_name ?? "Customer"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{formatDate(order.order_date)}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <StatusBadge status={order.order_status} />
+                    <span className="text-sm font-medium">{formatCurrency(order.total_amount)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-3">
+          <SectionHeading title="Low stock" />
+          {lowStockProducts.length === 0 ? (
+            <EmptyState>No products are currently at or below their reorder level.</EmptyState>
+          ) : (
+            <div className="space-y-2">
+              {lowStockProducts.slice(0, 6).map((product) => (
+                <div key={product.product_id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+                  <span className="min-w-0 truncate text-sm font-medium">{product.product_name}</span>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {product.current_stock} in stock
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+
+  const renderProducts = () => (
+    <div className="space-y-5">
+      <SectionHeading title="Products" description="Add and maintain the company product catalog." />
+      <form onSubmit={saveProduct} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Product name</span>
+          <input className={fieldClass} name="product_name" maxLength={120} required placeholder="Product name" />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Unit price (₱)</span>
+          <input className={fieldClass} name="unit_price" type="number" min="0" step="0.01" required placeholder="0.00" />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Reorder level</span>
+          <input className={fieldClass} name="reorder_level" type="number" min="0" step="1" defaultValue="5" required />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Description</span>
+          <input className={fieldClass} name="description" maxLength={1000} placeholder="Optional" />
+        </label>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <button className={buttonClass} type="submit" disabled={saving}>
+            {saving ? "Saving..." : "Add product"}
+          </button>
+        </div>
+      </form>
+
+      {products.length === 0 ? (
+        <EmptyState>No products have been added.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+            <thead className="bg-muted/70 text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Product</th>
+                <th className="px-4 py-3 font-medium">Price</th>
+                <th className="px-4 py-3 font-medium">Stock</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 text-right font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((product) => (
+                <tr key={product.product_id} className="border-t border-border">
+                  <td className="px-4 py-3">
+                    <p className="font-medium">{product.product_name}</p>
+                    <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">{formatCurrency(product.unit_price)}</td>
+                  <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={product.status ? "active" : "inactive"} />
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button type="button" className={secondaryButtonClass} onClick={() => void toggleProduct(product)}>
+                      {product.status ? "Deactivate" : "Activate"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderInventory = () => (
+    <div className="space-y-5">
+      <SectionHeading title="Inventory" description="Record stock-in and stock-out transactions." />
+      <form onSubmit={recordStock} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Product</span>
+          <select className={fieldClass} name="product_id" required defaultValue="">
+            <option value="" disabled>Select product</option>
+            {products.map((product) => (
+              <option key={product.product_id} value={product.product_id}>{product.product_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Transaction</span>
+          <select className={fieldClass} name="transaction_type" defaultValue="stock_in">
+            <option value="stock_in">Stock in</option>
+            <option value="stock_out">Stock out</option>
+          </select>
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Quantity</span>
+          <input className={fieldClass} name="quantity" type="number" min="1" step="1" required />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Remarks</span>
+          <input className={fieldClass} name="remarks" maxLength={250} placeholder="Optional" />
+        </label>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <button className={buttonClass} type="submit" disabled={saving || products.length === 0}>
+            {saving ? "Saving..." : "Record transaction"}
+          </button>
+        </div>
+      </form>
+
+      <div className="overflow-x-auto rounded-xl border border-border">
+        <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+          <thead className="bg-muted/70 text-muted-foreground">
+            <tr>
+              <th className="px-4 py-3 font-medium">Product</th>
+              <th className="px-4 py-3 font-medium">Current stock</th>
+              <th className="px-4 py-3 font-medium">Reorder level</th>
+              <th className="px-4 py-3 font-medium">Last updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((product) => (
+              <tr key={product.product_id} className="border-t border-border">
+                <td className="px-4 py-3 font-medium">{product.product_name}</td>
+                <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
+                <td className="px-4 py-3 tabular-nums">{product.reorder_level}</td>
+                <td className="px-4 py-3 text-muted-foreground">{formatDate(product.updated_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <SectionHeading title="Recent stock transactions" />
+      {transactions.length === 0 ? (
+        <EmptyState>No stock transactions have been recorded.</EmptyState>
+      ) : (
+        <div className="space-y-2">
+          {transactions.slice(0, 10).map((transaction) => (
+            <div key={transaction.stock_transaction_id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium">{products.find((product) => product.product_id === transaction.product_id)?.product_name ?? "Product"}</p>
+                <p className="text-xs text-muted-foreground">{formatDate(transaction.transaction_date)}{transaction.remarks ? ` · ${transaction.remarks}` : ""}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <StatusBadge status={transaction.transaction_type} />
+                <strong className="tabular-nums">{transaction.quantity}</strong>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderOrders = () => (
+    <div className="space-y-4">
+      <SectionHeading title="Orders" description="Review orders and update processing status." />
+      {orders.length === 0 ? (
+        <EmptyState>No customer orders have been placed.</EmptyState>
+      ) : (
+        <div className="space-y-3">
+          {orders.map((order) => {
+            const customer = customerForOrder(order);
+            const lines = orderDetails.filter((detail) => detail.order_id === order.order_id);
+            const closed = ["delivered", "cancelled"].includes(order.order_status);
+            return (
+              <article key={order.order_id} className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold">Order #{order.order_no}</p>
+                    <p className="mt-1 text-sm">{customer?.customer_name ?? "Customer"}</p>
+                    <p className="text-xs text-muted-foreground">{formatDate(order.order_date)}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={order.order_status} />
+                    <strong>{formatCurrency(order.total_amount)}</strong>
+                  </div>
+                </div>
+                {lines.length > 0 ? (
+                  <ul className="mt-3 space-y-1 border-t border-border pt-3 text-sm text-muted-foreground">
+                    {lines.map((line) => (
+                      <li key={line.order_detail_id} className="flex justify-between gap-3">
+                        <span>{line.quantity} × {products.find((product) => product.product_id === line.product_id)?.product_name ?? "Product"}</span>
+                        <span className="shrink-0">{formatCurrency(line.subtotal ?? 0)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {!closed ? (
+                  <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs text-muted-foreground">Update order status</p>
+                    <select
+                      aria-label={`Update status for order ${order.order_no}`}
+                      className={`${fieldClass} sm:max-w-56`}
+                      value=""
+                      onChange={(event) => {
+                        if (event.target.value) void changeOrderStatus(order.order_id, event.target.value);
+                      }}
+                    >
+                      <option value="" disabled>Choose action</option>
+                      {order.order_status === "pending" ? <option value="confirmed">Confirm order</option> : null}
+                      {["pending", "confirmed", "processing"].includes(order.order_status) ? <option value="processing">Mark processing</option> : null}
+                      <option value="cancelled">Cancel order</option>
+                    </select>
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderDeliveries = () => (
+    <div className="space-y-4">
+      <SectionHeading title="Deliveries" description="Assign delivery personnel and monitor recorded delivery status." />
+      {deliveries.length === 0 ? (
+        <EmptyState>There are no delivery records yet.</EmptyState>
+      ) : (
+        <div className="space-y-3">
+          {deliveries.map((delivery) => {
+            const order = orders.find((item) => item.order_id === delivery.order_id);
+            const customer = order ? customerForOrder(order) : undefined;
+            const assignee = profiles.find((profile) => profile.id === delivery.user_id);
+            return (
+              <article key={delivery.delivery_id} className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold">Order #{order?.order_no ?? "—"} · {customer?.customer_name ?? "Customer"}</p>
+                    <p className="mt-1 break-words text-sm text-muted-foreground">{delivery.delivery_address}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{delivery.tracking_number}</p>
+                  </div>
+                  <StatusBadge status={delivery.delivery_status} />
+                </div>
+                <div className="mt-4 grid gap-3 border-t border-border pt-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <label className="space-y-1.5">
+                    <span className="text-sm font-medium">Delivery personnel</span>
+                    <select
+                      className={fieldClass}
+                      value={delivery.user_id ?? ""}
+                      onChange={(event) => void assignDelivery(delivery.delivery_id, event.target.value)}
+                      disabled={["delivered", "cancelled"].includes(delivery.delivery_status)}
+                    >
+                      <option value="">Not assigned</option>
+                      {deliveryProfiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>{profile.username}</option>
+                      ))}
+                    </select>
+                    <span className="text-xs text-muted-foreground">
+                      {assignee ? `Assigned to ${assignee.username}` : "Choose an active delivery account."}
+                    </span>
+                  </label>
+                  <p className="text-sm text-muted-foreground sm:text-right">
+                    {formatDate(delivery.delivery_date)}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderCustomers = () => (
+    <div className="space-y-4">
+      <SectionHeading title="Customers" description="Customer accounts and contact information." />
+      {customers.length === 0 ? (
+        <EmptyState>No customers have registered.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[650px] border-collapse text-left text-sm">
+            <thead className="bg-muted/70 text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Customer</th>
+                <th className="px-4 py-3 font-medium">Contact</th>
+                <th className="px-4 py-3 font-medium">Email</th>
+                <th className="px-4 py-3 font-medium">Address</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.map((customer) => (
+                <tr key={customer.customer_id} className="border-t border-border">
+                  <td className="px-4 py-3 font-medium">{customer.customer_name}</td>
+                  <td className="px-4 py-3">{customer.contact_number ?? "—"}</td>
+                  <td className="px-4 py-3">{customer.email ?? "—"}</td>
+                  <td className="max-w-xs px-4 py-3 text-muted-foreground">{customer.address || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderUsers = () => (
+    <div className="space-y-4">
+      <SectionHeading title="User accounts" description="Manage assigned roles and account access." />
+      {profiles.length === 0 ? (
+        <EmptyState>No user accounts have registered.</EmptyState>
+      ) : (
+        <div className="space-y-2">
+          {profiles.map((profile) => (
+            <article key={profile.id} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="break-words font-medium">{profile.username}</p>
+                <p className="text-xs text-muted-foreground">{profile.id}</p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[9rem_9rem]">
+                <select
+                  className={fieldClass}
+                  value={profile.role}
+                  aria-label={`Role for ${profile.username}`}
+                  onChange={(event) => void updateProfile(profile.id, { role: event.target.value as AppRole })}
+                  disabled={profile.id === userId}
+                >
+                  <option value="customer">Customer</option>
+                  <option value="staff">Staff</option>
+                  <option value="delivery">Delivery</option>
+                  <option value="admin">Administrator</option>
+                </select>
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  disabled={profile.id === userId}
+                  onClick={() => void updateProfile(profile.id, { status: !profile.status })}
+                >
+                  {profile.status ? "Deactivate account" : "Activate account"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderReports = () => (
+    <div className="space-y-5">
+      <SectionHeading title="Reports" description="Summary of recorded sales, orders, inventory, and deliveries." />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: "Delivered sales", value: formatCurrency(deliveredSales) },
+          { label: "Total orders", value: String(orders.length) },
+          { label: "Active deliveries", value: String(activeDeliveries.length) },
+          { label: "Products at reorder level", value: String(lowStockProducts.length) },
+        ].map((item) => (
+          <article key={item.label} className="rounded-xl border border-border bg-card p-4">
+            <p className="text-sm text-muted-foreground">{item.label}</p>
+            <p className="mt-2 text-xl font-semibold tabular-nums">{item.value}</p>
+          </article>
+        ))}
+      </div>
+      <SectionHeading title="Sales and order records" />
+      {orders.length === 0 ? (
+        <EmptyState>No order data is available for reporting.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+            <thead className="bg-muted/70 text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Order</th>
+                <th className="px-4 py-3 font-medium">Customer</th>
+                <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 text-right font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => (
+                <tr key={order.order_id} className="border-t border-border">
+                  <td className="px-4 py-3 font-medium">#{order.order_no}</td>
+                  <td className="px-4 py-3">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(order.order_date)}</td>
+                  <td className="px-4 py-3"><StatusBadge status={order.order_status} /></td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right">{formatCurrency(order.total_amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
+  const activeView = {
+    overview: renderOverview,
+    products: renderProducts,
+    orders: renderOrders,
+    inventory: renderInventory,
+    deliveries: renderDeliveries,
+    customers: renderCustomers,
+    users: renderUsers,
+    reports: renderReports,
+  }[section]();
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-col gap-1">
+        <p className="text-sm text-muted-foreground">{role === "admin" ? "Administrator" : "Staff"} workspace</p>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          Welcome, {displayName}
+        </h1>
+      </header>
+
+      {error ? <Notice message={error} /> : null}
+      {notice ? <Notice message={notice} tone="success" /> : null}
+
+      <nav aria-label="Management sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+        {visibleSections.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={section === item.id ? "page" : undefined}
+            className={`shrink-0 rounded-md px-3 py-2 text-sm font-medium transition ${section === item.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+            onClick={() => setSection(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {loading ? <EmptyState>Loading records...</EmptyState> : activeView}
+    </div>
+  );
+}
