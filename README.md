@@ -45,7 +45,7 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 ## Database
 
-The Supabase project contains the HPCoTrack schema. The generated TypeScript definitions are in `lib/database.types.ts`.
+The Supabase project contains the HPCoTrack schema. The generated TypeScript definitions are in `lib/database.types.ts`. The exact SQL migration history is versioned in `supabase/migrations/` and matches the migrations applied to the connected production project. Apply future schema changes as new ordered migrations; do not edit already-applied migration files.
 
 Core tables:
 
