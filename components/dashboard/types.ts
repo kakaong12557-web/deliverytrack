@@ -10,7 +10,7 @@ export type OrderDetail = Tables<"order_details">;
 export type Delivery = Tables<"deliveries">;
 export type StockTransaction = Tables<"stock_transactions">;
 
-export type ProductWithStock = Product & { current_stock: number };
+export type ProductWithStock = Product & { current_stock: number; last_stock_updated: string | null };
 
 export type DashboardOrder = CustomerOrder & {
   customer?: Customer;

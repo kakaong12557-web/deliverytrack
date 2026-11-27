@@ -47,7 +47,7 @@ export function CustomerDashboard({
 
     const [productResult, inventoryResult, customerResult] = await Promise.all([
       supabase.from("products").select("*").eq("status", true).order("product_name"),
-      supabase.from("inventory").select("product_id,current_stock"),
+      supabase.from("inventory").select("product_id,current_stock,last_updated"),
       supabase.from("customers").select("*").eq("user_id", userId).maybeSingle(),
     ]);
 
@@ -60,12 +60,16 @@ export function CustomerDashboard({
     }
 
     const inventoryByProduct = new Map(
-      (inventoryResult.data ?? []).map((item) => [item.product_id, item.current_stock]),
+      (inventoryResult.data ?? []).map((item) => [
+        item.product_id,
+        { stock: item.current_stock, updatedAt: item.last_updated },
+      ]),
     );
     setProducts(
       (productResult.data ?? []).map((product) => ({
         ...product,
-        current_stock: inventoryByProduct.get(product.product_id) ?? 0,
+        current_stock: inventoryByProduct.get(product.product_id)?.stock ?? 0,
+        last_stock_updated: inventoryByProduct.get(product.product_id)?.updatedAt ?? null,
       })),
     );
 

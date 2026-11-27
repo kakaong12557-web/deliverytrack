@@ -55,6 +55,8 @@ export function AdminDashboard({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [section, setSection] = useState<Section>("overview");
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [products, setProducts] = useState<ProductWithStock[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
@@ -182,6 +184,52 @@ export function AdminDashboard({
     setSaving(false);
   };
 
+
+  const updateProduct = async (
+    event: React.FormEvent<HTMLFormElement>,
+    productId: string,
+  ) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const productName = String(form.get("product_name") ?? "").trim();
+    const description = String(form.get("description") ?? "").trim();
+    const unitPrice = Number(form.get("unit_price"));
+    const reorderLevel = Number(form.get("reorder_level"));
+
+    if (
+      !productName ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice < 0 ||
+      !Number.isInteger(reorderLevel) ||
+      reorderLevel < 0
+    ) {
+      setError("Enter a product name, valid price, and non-negative reorder level.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const { error: updateError } = await supabase
+      .from("products")
+      .update({
+        product_name: productName,
+        description,
+        unit_price: unitPrice,
+        reorder_level: reorderLevel,
+      })
+      .eq("product_id", productId);
+
+    if (updateError) {
+      setError(updateError.message);
+    } else {
+      setEditingProductId(null);
+      setNotice("Product updated.");
+      await loadData();
+    }
+    setSaving(false);
+  };
+
   const toggleProduct = async (product: ProductWithStock) => {
     setError(null);
     const { error: updateError } = await supabase
@@ -275,6 +323,44 @@ export function AdminDashboard({
       setNotice("User account updated.");
       await loadData();
     }
+  };
+
+
+  const updateCustomer = async (
+    event: React.FormEvent<HTMLFormElement>,
+    customerId: string,
+  ) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const customerName = String(form.get("customer_name") ?? "").trim();
+    const contactNumber = String(form.get("contact_number") ?? "").trim();
+    const address = String(form.get("address") ?? "").trim();
+
+    if (!customerName || !address) {
+      setError("Customer name and address are required.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const { error: updateError } = await supabase
+      .from("customers")
+      .update({
+        customer_name: customerName,
+        contact_number: contactNumber || null,
+        address,
+      })
+      .eq("customer_id", customerId);
+
+    if (updateError) {
+      setError(updateError.message);
+    } else {
+      setEditingCustomerId(null);
+      setNotice("Customer information updated.");
+      await loadData();
+    }
+    setSaving(false);
   };
 
   const customerForOrder = (order: CustomerOrder) =>
@@ -385,24 +471,69 @@ export function AdminDashboard({
               </tr>
             </thead>
             <tbody>
-              {products.map((product) => (
-                <tr key={product.product_id} className="border-t border-border">
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{product.product_name}</p>
-                    <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">{formatCurrency(product.unit_price)}</td>
-                  <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={product.status ? "active" : "inactive"} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button type="button" className={secondaryButtonClass} onClick={() => void toggleProduct(product)}>
-                      {product.status ? "Deactivate" : "Activate"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {products.map((product) =>
+                editingProductId === product.product_id ? (
+                  <tr key={product.product_id} className="border-t border-border">
+                    <td colSpan={5} className="p-3 sm:p-4">
+                      <form
+                        onSubmit={(event) => void updateProduct(event, product.product_id)}
+                        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                      >
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Product name</span>
+                          <input className={fieldClass} name="product_name" required maxLength={120} defaultValue={product.product_name} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Unit price (₱)</span>
+                          <input className={fieldClass} name="unit_price" type="number" min="0" step="0.01" required defaultValue={product.unit_price} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Reorder level</span>
+                          <input className={fieldClass} name="reorder_level" type="number" min="0" step="1" required defaultValue={product.reorder_level} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Description</span>
+                          <input className={fieldClass} name="description" maxLength={1000} defaultValue={product.description} />
+                        </label>
+                        <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
+                          <button className={buttonClass} type="submit" disabled={saving}>
+                            {saving ? "Saving..." : "Save changes"}
+                          </button>
+                          <button className={secondaryButtonClass} type="button" onClick={() => setEditingProductId(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={product.product_id} className="border-t border-border">
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{product.product_name}</p>
+                      <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">{formatCurrency(product.unit_price)}</td>
+                    <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={product.status ? "active" : "inactive"} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                          type="button"
+                          className={secondaryButtonClass}
+                          onClick={() => setEditingProductId(product.product_id)}
+                        >
+                          Edit
+                        </button>
+                        <button type="button" className={secondaryButtonClass} onClick={() => void toggleProduct(product)}>
+                          {product.status ? "Deactivate" : "Activate"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </table>
         </div>
@@ -618,14 +749,55 @@ export function AdminDashboard({
               </tr>
             </thead>
             <tbody>
-              {customers.map((customer) => (
-                <tr key={customer.customer_id} className="border-t border-border">
-                  <td className="px-4 py-3 font-medium">{customer.customer_name}</td>
-                  <td className="px-4 py-3">{customer.contact_number ?? "—"}</td>
-                  <td className="px-4 py-3">{customer.email ?? "—"}</td>
-                  <td className="max-w-xs px-4 py-3 text-muted-foreground">{customer.address || "—"}</td>
-                </tr>
-              ))}
+              {customers.map((customer) =>
+                editingCustomerId === customer.customer_id ? (
+                  <tr key={customer.customer_id} className="border-t border-border">
+                    <td colSpan={4} className="p-3 sm:p-4">
+                      <form
+                        onSubmit={(event) => void updateCustomer(event, customer.customer_id)}
+                        className="grid gap-3 sm:grid-cols-2"
+                      >
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Customer name</span>
+                          <input className={fieldClass} name="customer_name" required maxLength={120} defaultValue={customer.customer_name} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Contact number</span>
+                          <input className={fieldClass} name="contact_number" maxLength={30} defaultValue={customer.contact_number ?? ""} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Address</span>
+                          <input className={fieldClass} name="address" required maxLength={500} defaultValue={customer.address} />
+                        </label>
+                        <div className="flex flex-wrap gap-2 sm:col-span-2">
+                          <button className={buttonClass} type="submit" disabled={saving}>
+                            {saving ? "Saving..." : "Save changes"}
+                          </button>
+                          <button className={secondaryButtonClass} type="button" onClick={() => setEditingCustomerId(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={customer.customer_id} className="border-t border-border">
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{customer.customer_name}</p>
+                      <button
+                        type="button"
+                        className="mt-1 text-xs font-medium text-primary underline underline-offset-2"
+                        onClick={() => setEditingCustomerId(customer.customer_id)}
+                      >
+                        Edit details
+                      </button>
+                    </td>
+                    <td className="px-4 py-3">{customer.contact_number ?? "—"}</td>
+                    <td className="px-4 py-3">{customer.email ?? "—"}</td>
+                    <td className="max-w-xs px-4 py-3 text-muted-foreground">{customer.address || "—"}</td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </table>
         </div>
@@ -676,8 +848,8 @@ export function AdminDashboard({
   );
 
   const renderReports = () => (
-    <div className="space-y-5">
-      <SectionHeading title="Reports" description="Summary of recorded sales, orders, inventory, and deliveries." />
+    <div className="space-y-6">
+      <SectionHeading title="Reports" description="Recorded sales, orders, inventory, and delivery activity." />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Delivered sales", value: formatCurrency(deliveredSales) },
@@ -691,35 +863,107 @@ export function AdminDashboard({
           </article>
         ))}
       </div>
-      <SectionHeading title="Sales and order records" />
-      {orders.length === 0 ? (
-        <EmptyState>No order data is available for reporting.</EmptyState>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[620px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">Order</th>
-                <th className="px-4 py-3 font-medium">Customer</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((order) => (
-                <tr key={order.order_id} className="border-t border-border">
-                  <td className="px-4 py-3 font-medium">#{order.order_no}</td>
-                  <td className="px-4 py-3">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(order.order_date)}</td>
-                  <td className="px-4 py-3"><StatusBadge status={order.order_status} /></td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">{formatCurrency(order.total_amount)}</td>
+
+      <section className="space-y-3">
+        <SectionHeading title="Sales and order records" />
+        {orders.length === 0 ? (
+          <EmptyState>No order data is available for reporting.</EmptyState>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 text-right font-medium">Amount</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {orders.map((order) => (
+                  <tr key={order.order_id} className="border-t border-border">
+                    <td className="px-4 py-3 font-medium">#{order.order_no}</td>
+                    <td className="px-4 py-3">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(order.order_date)}</td>
+                    <td className="px-4 py-3"><StatusBadge status={order.order_status} /></td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">{formatCurrency(order.total_amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeading title="Inventory report" />
+        {products.length === 0 ? (
+          <EmptyState>No inventory records are available.</EmptyState>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Product</th>
+                  <th className="px-4 py-3 font-medium">Current stock</th>
+                  <th className="px-4 py-3 font-medium">Reorder level</th>
+                  <th className="px-4 py-3 font-medium">Stock status</th>
+                  <th className="px-4 py-3 font-medium">Last updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((product) => (
+                  <tr key={product.product_id} className="border-t border-border">
+                    <td className="px-4 py-3 font-medium">{product.product_name}</td>
+                    <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
+                    <td className="px-4 py-3 tabular-nums">{product.reorder_level}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={product.current_stock <= product.reorder_level ? "low_stock" : "in_stock"} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(product.last_stock_updated)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeading title="Delivery report" />
+        {deliveries.length === 0 ? (
+          <EmptyState>No delivery records are available.</EmptyState>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Tracking number</th>
+                  <th className="px-4 py-3 font-medium">Order</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Scheduled date</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deliveries.map((delivery) => {
+                  const order = orders.find((item) => item.order_id === delivery.order_id);
+                  return (
+                    <tr key={delivery.delivery_id} className="border-t border-border">
+                      <td className="px-4 py-3 font-medium">{delivery.tracking_number}</td>
+                      <td className="px-4 py-3">#{order?.order_no ?? "—"}</td>
+                      <td className="px-4 py-3">{order ? customerForOrder(order)?.customer_name ?? "Customer" : "—"}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(delivery.delivery_date)}</td>
+                      <td className="px-4 py-3"><StatusBadge status={delivery.delivery_status} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 
