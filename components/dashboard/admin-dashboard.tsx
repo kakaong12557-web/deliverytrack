@@ -250,29 +250,19 @@ export function AdminDashboard({
     const description = String(form.get("description") ?? "").trim();
     const unitPrice = Number(form.get("unit_price"));
     const reorderLevel = Number(form.get("reorder_level"));
-    const selectedImage = form.get("image");
-    const imageFile =
-      selectedImage instanceof File && selectedImage.size > 0
-        ? selectedImage
-        : null;
-    const removeCurrentImage = form.get("remove_image") === "on";
-    const currentProduct = products.find((product) => product.product_id === productId);
-    const oldImagePath = currentProduct?.image_path ?? null;
+    const additionalStock = Number(form.get("additional_stock"));
 
     if (
       !productName ||
       !Number.isFinite(unitPrice) ||
       unitPrice < 0 ||
       !Number.isInteger(reorderLevel) ||
-      reorderLevel < 0
+      reorderLevel < 0 ||
+      !Number.isInteger(additionalStock) ||
+      additionalStock < 0 ||
+      additionalStock > 1000000
     ) {
-      setError("Enter a product name, valid price, and non-negative reorder level.");
-      return;
-    }
-
-    const imageValidationError = validateProductImage(imageFile);
-    if (imageValidationError) {
-      setError(imageValidationError);
+      setError("Enter a valid product name, price, reorder level, and stock quantity.");
       return;
     }
 
@@ -280,58 +270,25 @@ export function AdminDashboard({
     setError(null);
     setNotice(null);
 
-    let uploadedImagePath: string | null = null;
-    const nextImagePath: string | null = (() => {
-      if (imageFile) return null;
-      return removeCurrentImage ? null : oldImagePath;
-    })();
+    const { error: updateError } = await supabase.rpc("update_product_and_add_stock", {
+      p_product_id: productId,
+      p_product_name: productName,
+      p_description: description,
+      p_unit_price: unitPrice,
+      p_reorder_level: reorderLevel,
+      p_additional_stock: additionalStock,
+    });
 
-    try {
-      if (imageFile) {
-        uploadedImagePath = await uploadProductImage(supabase, imageFile);
-      }
-
-      const imagePathToSave = uploadedImagePath ?? nextImagePath;
-      const { error: updateError } = await supabase
-        .from("products")
-        .update({
-          product_name: productName,
-          description,
-          unit_price: unitPrice,
-          reorder_level: reorderLevel,
-          image_path: imagePathToSave,
-        })
-        .eq("product_id", productId);
-
-      if (updateError) throw updateError;
-
-      let cleanupWarning: string | null = null;
-      if (oldImagePath && oldImagePath !== imagePathToSave) {
-        try {
-          await removeProductImage(supabase, oldImagePath);
-        } catch {
-          cleanupWarning = "Product updated, but its previous image file could not be removed.";
-        }
-      }
-
+    if (updateError) {
+      setError(updateError.message);
+    } else {
       setEditingProductId(null);
-      setNotice(cleanupWarning ?? "Product updated.");
-      await loadData();
-    } catch (caughtError: unknown) {
-      if (uploadedImagePath) {
-        try {
-          await removeProductImage(supabase, uploadedImagePath);
-        } catch {
-          setError("Product update failed and the uploaded image could not be cleaned up.");
-          setSaving(false);
-          return;
-        }
-      }
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to update the product.",
+      setNotice(
+        additionalStock > 0
+          ? `Product updated and ${additionalStock} unit(s) added to stock.`
+          : "Product updated.",
       );
+      await loadData();
     }
 
     setSaving(false);
@@ -611,28 +568,26 @@ export function AdminDashboard({
                           <span className="text-sm font-medium">Description</span>
                           <input className={fieldClass} name="description" maxLength={1000} defaultValue={product.description} />
                         </label>
-                        <div className="space-y-2 sm:col-span-2 lg:col-span-4">
-                          {product.image_path ? (
-                            <div className="flex items-center gap-3">
-                              <ProductImageView
-                                imageUrl={getProductImageUrl(supabase, product.image_path)}
-                                alt={product.product_name}
-                                className="size-16"
-                              />
-                              <span className="text-sm text-muted-foreground">Current product image</span>
-                            </div>
-                          ) : null}
+                        <div className="space-y-2">
+                          <p className="text-sm text-muted-foreground">
+                            Current stock: <strong className="text-foreground tabular-nums">{product.current_stock}</strong>
+                          </p>
                           <label className="block space-y-1.5">
-                            <span className="text-sm font-medium">Replace image (optional)</span>
-                            <input className={fieldClass} name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
-                            <span className="text-xs text-muted-foreground">JPG, PNG, WEBP, or AVIF · Max 5 MB</span>
+                            <span className="text-sm font-medium">Add stock quantity</span>
+                            <input
+                              className={fieldClass}
+                              name="additional_stock"
+                              type="number"
+                              min="0"
+                              max="1000000"
+                              step="1"
+                              defaultValue="0"
+                              required
+                            />
+                            <span className="text-xs text-muted-foreground">
+                              Enter the quantity to add. Use 0 to keep the current stock unchanged.
+                            </span>
                           </label>
-                          {product.image_path ? (
-                            <label className="inline-flex items-center gap-2 text-sm">
-                              <input type="checkbox" name="remove_image" />
-                              Remove current image
-                            </label>
-                          ) : null}
                         </div>
                         <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
                           <button className={buttonClass} type="submit" disabled={saving}>

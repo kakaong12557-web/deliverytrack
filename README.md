@@ -43,9 +43,9 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 4. Start the app with `npm run dev`.
 5. Open [http://localhost:3000](http://localhost:3000).
 
-## Product images and starting stock
+## Product images and stock management
 
-Products may have an optional JPG, PNG, WEBP, or AVIF image (up to 5 MB). Images are stored in the public `product-images` Supabase Storage bucket; only active administrator and staff accounts can upload or remove them. Product creation records the starting stock in the same database transaction as the product, including a stock-in audit entry when the starting quantity is greater than zero.
+Products may have an optional JPG, PNG, WEBP, or AVIF image (up to 5 MB). Images are stored in the public `product-images` Supabase Storage bucket; only active administrator and staff accounts can upload or remove them. Product creation records the starting stock in the same database transaction as the product, including a stock-in audit entry when the starting quantity is greater than zero. Editing an existing product also allows staff to enter an additional stock quantity; the product update and stock-in transaction are committed atomically.
 
 ## Database
 

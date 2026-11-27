@@ -381,6 +381,17 @@ export type Database = {
         Args: { p_new_status: string; p_order_id: string }
         Returns: undefined
       }
+      update_product_and_add_stock: {
+        Args: {
+          p_additional_stock?: number
+          p_description: string
+          p_product_id: string
+          p_product_name: string
+          p_reorder_level: number
+          p_unit_price: number
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
