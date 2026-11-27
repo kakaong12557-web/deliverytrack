@@ -1,5 +1,6 @@
 import { ClipboardList, Package, Truck } from "lucide-react";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,7 +25,7 @@ const modules = [
   },
 ];
 
-export default async function ProtectedPage() {
+async function AuthenticatedDashboard() {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
 
@@ -78,5 +79,25 @@ export default async function ProtectedPage() {
         </p>
       </div>
     </section>
+  );
+}
+
+function DashboardFallback() {
+  return (
+    <div
+      className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      Loading your DeliveryTrack workspace...
+    </div>
+  );
+}
+
+export default function ProtectedPage() {
+  return (
+    <Suspense fallback={<DashboardFallback />}>
+      <AuthenticatedDashboard />
+    </Suspense>
   );
 }
