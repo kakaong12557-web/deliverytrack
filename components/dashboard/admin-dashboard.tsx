@@ -202,7 +202,8 @@ export function AdminDashboard({
     setError(null);
     setNotice(null);
 
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const productId = String(form.get("product_id") ?? "");
     const transactionType = String(form.get("transaction_type") ?? "");
     const quantity = Number(form.get("quantity"));
