@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { getProductImageUrl, ProductImageView } from "./product-images";
 import type {
   Customer,
   CustomerOrder,
@@ -246,6 +247,11 @@ export function CustomerDashboard({
                     className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-4"
                   >
                     <div className="flex-1">
+                      <ProductImageView
+                        imageUrl={getProductImageUrl(supabase, product.image_path)}
+                        alt={product.product_name}
+                        className="mb-3 h-40 w-full"
+                      />
                       <h3 className="break-words font-semibold">{product.product_name}</h3>
                       {product.description ? (
                         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">

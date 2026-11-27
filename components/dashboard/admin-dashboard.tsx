@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency, formatDate } from "@/lib/format";
+import {
+  getProductImageUrl,
+  ProductImageView,
+  removeProductImage,
+  uploadProductImage,
+  validateProductImage,
+} from "./product-images";
 import type {
   AppRole,
   Customer,
@@ -164,26 +171,70 @@ export function AdminDashboard({
     const description = String(form.get("description") ?? "").trim();
     const unitPrice = Number(form.get("unit_price"));
     const reorderLevel = Number(form.get("reorder_level"));
+    const initialStock = Number(form.get("initial_stock"));
+    const selectedImage = form.get("image");
+    const imageFile =
+      selectedImage instanceof File && selectedImage.size > 0
+        ? selectedImage
+        : null;
 
-    if (!name || !Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isInteger(reorderLevel) || reorderLevel < 0) {
-      setError("Enter a product name, valid price, and non-negative reorder level.");
+    if (
+      !name ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice < 0 ||
+      !Number.isInteger(reorderLevel) ||
+      reorderLevel < 0 ||
+      !Number.isInteger(initialStock) ||
+      initialStock < 0 ||
+      initialStock > 1000000
+    ) {
+      setError("Enter a valid name, price, reorder level, and initial stock quantity.");
       setSaving(false);
       return;
     }
 
-    const { error: insertError } = await supabase.from("products").insert({
-      product_name: name,
-      description,
-      unit_price: unitPrice,
-      reorder_level: reorderLevel,
-    });
+    const imageValidationError = validateProductImage(imageFile);
+    if (imageValidationError) {
+      setError(imageValidationError);
+      setSaving(false);
+      return;
+    }
 
-    if (insertError) {
-      setError(insertError.message);
-    } else {
+    let uploadedImagePath: string | null = null;
+    try {
+      if (imageFile) {
+        uploadedImagePath = await uploadProductImage(supabase, imageFile);
+      }
+
+      const { error: createError } = await supabase.rpc("create_product_with_stock", {
+        p_product_name: name,
+        p_description: description,
+        p_unit_price: unitPrice,
+        p_reorder_level: reorderLevel,
+        p_initial_stock: initialStock,
+        p_image_path: uploadedImagePath ?? undefined,
+      });
+
+      if (createError) throw createError;
+
       formElement.reset();
-      setNotice("Product added.");
+      setNotice("Product added with its initial stock.");
       await loadData();
+    } catch (caughtError: unknown) {
+      if (uploadedImagePath) {
+        try {
+          await removeProductImage(supabase, uploadedImagePath);
+        } catch {
+          setError("Product creation failed and the uploaded image could not be cleaned up.");
+          setSaving(false);
+          return;
+        }
+      }
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to create the product.",
+      );
     }
     setSaving(false);
   };
@@ -199,6 +250,14 @@ export function AdminDashboard({
     const description = String(form.get("description") ?? "").trim();
     const unitPrice = Number(form.get("unit_price"));
     const reorderLevel = Number(form.get("reorder_level"));
+    const selectedImage = form.get("image");
+    const imageFile =
+      selectedImage instanceof File && selectedImage.size > 0
+        ? selectedImage
+        : null;
+    const removeCurrentImage = form.get("remove_image") === "on";
+    const currentProduct = products.find((product) => product.product_id === productId);
+    const oldImagePath = currentProduct?.image_path ?? null;
 
     if (
       !productName ||
@@ -211,26 +270,70 @@ export function AdminDashboard({
       return;
     }
 
+    const imageValidationError = validateProductImage(imageFile);
+    if (imageValidationError) {
+      setError(imageValidationError);
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
-    const { error: updateError } = await supabase
-      .from("products")
-      .update({
-        product_name: productName,
-        description,
-        unit_price: unitPrice,
-        reorder_level: reorderLevel,
-      })
-      .eq("product_id", productId);
 
-    if (updateError) {
-      setError(updateError.message);
-    } else {
+    let uploadedImagePath: string | null = null;
+    const nextImagePath: string | null = (() => {
+      if (imageFile) return null;
+      return removeCurrentImage ? null : oldImagePath;
+    })();
+
+    try {
+      if (imageFile) {
+        uploadedImagePath = await uploadProductImage(supabase, imageFile);
+      }
+
+      const imagePathToSave = uploadedImagePath ?? nextImagePath;
+      const { error: updateError } = await supabase
+        .from("products")
+        .update({
+          product_name: productName,
+          description,
+          unit_price: unitPrice,
+          reorder_level: reorderLevel,
+          image_path: imagePathToSave,
+        })
+        .eq("product_id", productId);
+
+      if (updateError) throw updateError;
+
+      let cleanupWarning: string | null = null;
+      if (oldImagePath && oldImagePath !== imagePathToSave) {
+        try {
+          await removeProductImage(supabase, oldImagePath);
+        } catch {
+          cleanupWarning = "Product updated, but its previous image file could not be removed.";
+        }
+      }
+
       setEditingProductId(null);
-      setNotice("Product updated.");
+      setNotice(cleanupWarning ?? "Product updated.");
       await loadData();
+    } catch (caughtError: unknown) {
+      if (uploadedImagePath) {
+        try {
+          await removeProductImage(supabase, uploadedImagePath);
+        } catch {
+          setError("Product update failed and the uploaded image could not be cleaned up.");
+          setSaving(false);
+          return;
+        }
+      }
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to update the product.",
+      );
     }
+
     setSaving(false);
   };
 
@@ -446,12 +549,21 @@ export function AdminDashboard({
           <input className={fieldClass} name="unit_price" type="number" min="0" step="0.01" required placeholder="0.00" />
         </label>
         <label className="space-y-1.5">
+          <span className="text-sm font-medium">Initial stock</span>
+          <input className={fieldClass} name="initial_stock" type="number" min="0" max="1000000" step="1" defaultValue="0" required />
+        </label>
+        <label className="space-y-1.5">
           <span className="text-sm font-medium">Reorder level</span>
           <input className={fieldClass} name="reorder_level" type="number" min="0" step="1" defaultValue="5" required />
         </label>
         <label className="space-y-1.5">
           <span className="text-sm font-medium">Description</span>
           <input className={fieldClass} name="description" maxLength={1000} placeholder="Optional" />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Product image (optional)</span>
+          <input className={fieldClass} name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
+          <span className="text-xs text-muted-foreground">JPG, PNG, WEBP, or AVIF · Max 5 MB</span>
         </label>
         <div className="sm:col-span-2 lg:col-span-4">
           <button className={buttonClass} type="submit" disabled={saving}>
@@ -499,6 +611,29 @@ export function AdminDashboard({
                           <span className="text-sm font-medium">Description</span>
                           <input className={fieldClass} name="description" maxLength={1000} defaultValue={product.description} />
                         </label>
+                        <div className="space-y-2 sm:col-span-2 lg:col-span-4">
+                          {product.image_path ? (
+                            <div className="flex items-center gap-3">
+                              <ProductImageView
+                                imageUrl={getProductImageUrl(supabase, product.image_path)}
+                                alt={product.product_name}
+                                className="size-16"
+                              />
+                              <span className="text-sm text-muted-foreground">Current product image</span>
+                            </div>
+                          ) : null}
+                          <label className="block space-y-1.5">
+                            <span className="text-sm font-medium">Replace image (optional)</span>
+                            <input className={fieldClass} name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
+                            <span className="text-xs text-muted-foreground">JPG, PNG, WEBP, or AVIF · Max 5 MB</span>
+                          </label>
+                          {product.image_path ? (
+                            <label className="inline-flex items-center gap-2 text-sm">
+                              <input type="checkbox" name="remove_image" />
+                              Remove current image
+                            </label>
+                          ) : null}
+                        </div>
                         <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
                           <button className={buttonClass} type="submit" disabled={saving}>
                             {saving ? "Saving..." : "Save changes"}
@@ -513,8 +648,17 @@ export function AdminDashboard({
                 ) : (
                   <tr key={product.product_id} className="border-t border-border">
                     <td className="px-4 py-3">
-                      <p className="font-medium">{product.product_name}</p>
-                      <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <ProductImageView
+                          imageUrl={getProductImageUrl(supabase, product.image_path)}
+                          alt={product.product_name}
+                          className="size-12"
+                        />
+                        <div className="min-w-0">
+                          <p className="break-words font-medium">{product.product_name}</p>
+                          <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{formatCurrency(product.unit_price)}</td>
                     <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>

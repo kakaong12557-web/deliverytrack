@@ -228,6 +228,7 @@ export type Database = {
         Row: {
           created_at: string
           description: string
+          image_path: string | null
           product_id: string
           product_name: string
           reorder_level: number
@@ -238,6 +239,7 @@ export type Database = {
         Insert: {
           created_at?: string
           description?: string
+          image_path?: string | null
           product_id?: string
           product_name: string
           reorder_level?: number
@@ -248,6 +250,7 @@ export type Database = {
         Update: {
           created_at?: string
           description?: string
+          image_path?: string | null
           product_id?: string
           product_name?: string
           reorder_level?: number
@@ -344,6 +347,17 @@ export type Database = {
       }
       create_customer_order: {
         Args: { p_delivery_address: string; p_items: Json }
+        Returns: string
+      }
+      create_product_with_stock: {
+        Args: {
+          p_description: string
+          p_image_path?: string
+          p_initial_stock: number
+          p_product_name: string
+          p_reorder_level: number
+          p_unit_price: number
+        }
         Returns: string
       }
       record_stock_transaction: {

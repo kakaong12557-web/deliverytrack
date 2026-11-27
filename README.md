@@ -43,6 +43,10 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 4. Start the app with `npm run dev`.
 5. Open [http://localhost:3000](http://localhost:3000).
 
+## Product images and starting stock
+
+Products may have an optional JPG, PNG, WEBP, or AVIF image (up to 5 MB). Images are stored in the public `product-images` Supabase Storage bucket; only active administrator and staff accounts can upload or remove them. Product creation records the starting stock in the same database transaction as the product, including a stock-in audit entry when the starting quantity is greater than zero.
+
 ## Database
 
 The Supabase project contains the HPCoTrack schema. The generated TypeScript definitions are in `lib/database.types.ts`. The exact SQL migration history is versioned in `supabase/migrations/` and matches the migrations applied to the connected production project. Apply future schema changes as new ordered migrations; do not edit already-applied migration files.
