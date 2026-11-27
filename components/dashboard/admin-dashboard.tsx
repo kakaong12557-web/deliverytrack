@@ -110,13 +110,17 @@ export function AdminDashboard({
     }
 
     const stockByProduct = new Map(
-      (inventoryResult.data ?? []).map((item) => [item.product_id, item.current_stock]),
+      (inventoryResult.data ?? []).map((item) => [
+        item.product_id,
+        { stock: item.current_stock, updatedAt: item.last_updated },
+      ]),
     );
 
     setProducts(
       (productResult.data ?? []).map((product) => ({
         ...product,
-        current_stock: stockByProduct.get(product.product_id) ?? 0,
+        current_stock: stockByProduct.get(product.product_id)?.stock ?? 0,
+        last_stock_updated: stockByProduct.get(product.product_id)?.updatedAt ?? null,
       })),
     );
     setCustomers(customerResult.data ?? []);
