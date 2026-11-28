@@ -1044,9 +1044,135 @@ export function AdminDashboard({
     </div>
   );
 
+  const inviteUser = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const fullName = String(form.get("full_name") ?? "").trim();
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    const contactNumber = String(form.get("contact_number") ?? "").trim();
+    const invitedRole = String(form.get("role") ?? "staff");
+
+    if (fullName.length < 2 || fullName.length > 120) {
+      setError("Enter a full name between 2 and 120 characters.");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      setError("Enter a valid email address.");
+      return;
+    }
+
+    if (contactNumber.length > 30) {
+      setError("Contact number must be 30 characters or fewer.");
+      return;
+    }
+
+    if (invitedRole !== "staff" && invitedRole !== "delivery") {
+      setError("Choose a staff or delivery account.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const { data, error: inviteError } = await supabase.functions.invoke(
+      "admin-create-user",
+      {
+        body: {
+          fullName,
+          email,
+          contactNumber,
+          role: invitedRole,
+        },
+      },
+    );
+
+    if (inviteError || data?.error) {
+      let message = data?.error ?? inviteError?.message ?? "Unable to send the invitation.";
+      const context = (inviteError as { context?: unknown } | null)?.context;
+      if (context instanceof Response) {
+        try {
+          const payload = await context.clone().json() as { error?: string };
+          if (payload.error) message = payload.error;
+        } catch {
+          // Keep the original function error when the response is not JSON.
+        }
+      }
+      setError(message);
+      setSaving(false);
+      return;
+    }
+
+    formElement.reset();
+    setNotice(`Invitation sent to ${email}. They can set their password from the email link.`);
+    await loadData();
+    setSaving(false);
+  };
+
   const renderUsers = () => (
-    <div className="space-y-4">
-      <SectionHeading title="User accounts" description="Manage assigned roles and account access." />
+    <div className="space-y-5">
+      <SectionHeading title="User accounts" description="Invite staff and delivery personnel and manage account access." />
+
+      <form
+        onSubmit={inviteUser}
+        className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="sm:col-span-2 lg:col-span-4">
+          <h3 className="font-semibold">Invite a staff or delivery account</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Supabase sends an email invitation. The recipient sets their own password.
+          </p>
+        </div>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Full name</span>
+          <input
+            className={fieldClass}
+            name="full_name"
+            maxLength={120}
+            required
+            minLength={2}
+            placeholder="Full name"
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Email address</span>
+          <input
+            className={fieldClass}
+            name="email"
+            type="email"
+            autoComplete="email"
+            maxLength={254}
+            required
+            placeholder="name@example.com"
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Contact number</span>
+          <input
+            className={fieldClass}
+            name="contact_number"
+            type="tel"
+            autoComplete="tel"
+            maxLength={30}
+            placeholder="Optional"
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Account role</span>
+          <select className={fieldClass} name="role" defaultValue="staff">
+            <option value="staff">Staff</option>
+            <option value="delivery">Delivery personnel</option>
+          </select>
+        </label>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <button className={buttonClass} type="submit" disabled={saving}>
+            {saving ? "Sending invitation..." : "Send invitation"}
+          </button>
+        </div>
+      </form>
+
       {profiles.length === 0 ? (
         <EmptyState>No user accounts have registered.</EmptyState>
       ) : (

@@ -68,6 +68,10 @@ Core tables:
 
 All application tables in exposed `public` schema have RLS enabled. Order placement and stock changes are handled transactionally by PostgreSQL functions and triggers.
 
+## Staff and delivery account invitations
+
+Administrators can invite staff and delivery personnel from the Users section. Invitations are sent through Supabase Auth; recipients set their own password from the invitation email. The browser calls the `admin-create-user` Edge Function, which verifies the caller's active administrator role before using the server-side Auth Admin API. The service-role key remains in the Edge Function environment and is never included in client code. Public registration remains customer-only.
+
 ## Initial administrator setup
 
 Public registration always creates a customer account. It never accepts a role from the sign-up form.
