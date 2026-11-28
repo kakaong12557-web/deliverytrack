@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { useEffect, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 
 type BrowserSupabaseClient = ReturnType<typeof createClient>;
@@ -71,25 +72,6 @@ export function getProductImageUrl(
     .getPublicUrl(path).data.publicUrl;
 }
 
-function ProductImageElement({
-  src,
-  alt,
-}: {
-  src: string;
-  alt: string;
-}) {
-  return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      unoptimized
-      sizes="(max-width: 640px) 96px, 160px"
-      className="object-cover"
-    />
-  );
-}
-
 export function ProductImageView({
   imageUrl,
   alt,
@@ -99,15 +81,31 @@ export function ProductImageView({
   alt: string;
   className?: string;
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageUrl]);
+
+  const showImage = Boolean(imageUrl) && !imageFailed;
+
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted/50 ${className}`}
     >
-      {imageUrl ? (
-        <ProductImageElement src={imageUrl} alt={alt} />
+      {showImage ? (
+        <Image
+          src={imageUrl!}
+          alt={alt}
+          fill
+          unoptimized
+          sizes="(max-width: 640px) 96px, 320px"
+          onError={() => setImageFailed(true)}
+          className="object-contain bg-white p-3"
+        />
       ) : (
         <span className="px-2 text-center text-xs text-muted-foreground">
-          No image
+          {imageUrl ? "Image unavailable" : "No image uploaded"}
         </span>
       )}
     </div>
