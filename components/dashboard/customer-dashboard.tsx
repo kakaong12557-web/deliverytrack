@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getProductImageUrl, ProductImageView } from "./product-images";
+import { WorkspaceShell } from "./workspace-shell";
 import type {
   Customer,
   CustomerOrder,
@@ -381,12 +382,17 @@ export function CustomerDashboard({
     await loadData();
   };
 
-  const navClass = (active: boolean) =>
-    `shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-      active
-        ? "bg-primary text-primary-foreground"
-        : "text-muted-foreground hover:bg-muted hover:text-foreground"
-    }`;
+  const navigationItems = [
+    { id: "products", label: "Products" },
+    { id: "cart", label: "My Cart (" + cartItemCount + ")" },
+    { id: "orders", label: "My Orders" },
+  ];
+  const activeNavigationItem =
+    view === "orders" || view === "confirmation"
+      ? "orders"
+      : view === "cart" || view === "checkout"
+        ? "cart"
+        : "products";
 
   const renderProductCatalog = () => (
     <section className="space-y-4">
@@ -898,92 +904,70 @@ export function CustomerDashboard({
   );
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Customer portal
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Welcome, {displayName}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Browse products, review your cart, and manage your orders.
-        </p>
-      </header>
-
-      <nav
-        aria-label="Customer workspace"
-        className="flex gap-2 overflow-x-auto border-b border-border pb-2"
-      >
-        <button
-          type="button"
-          aria-current={view === "products" ? "page" : undefined}
-          className={navClass(view === "products")}
-          onClick={() => setView("products")}
-        >
-          Products
-        </button>
-        <button
-          type="button"
-          aria-current={view === "cart" || view === "checkout" ? "page" : undefined}
-          className={navClass(view === "cart" || view === "checkout")}
-          onClick={() => setView("cart")}
-        >
-          My Cart ({cartItemCount})
-        </button>
-        <button
-          type="button"
-          aria-current={view === "orders" ? "page" : undefined}
-          className={navClass(view === "orders")}
-          onClick={() => setView("orders")}
-        >
-          My Orders
-        </button>
-      </nav>
-
-      {error ? <Notice message={error} /> : null}
-      {notice ? <Notice message={notice} tone="success" /> : null}
-
-      {view === "products" ? renderProductCatalog() : null}
-      {view === "cart" ? renderCart() : null}
-      {view === "checkout" ? renderCheckout() : null}
-      {view === "orders" ? renderOrders() : null}
-
-      {view === "confirmation" ? (
-        <section className="mx-auto max-w-xl space-y-4 rounded-xl border border-border bg-card p-6 text-center sm:p-8">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-2xl text-primary">
-            ✓
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-            Order confirmation
+    <WorkspaceShell
+      role="customer"
+      displayName={displayName}
+      activeItem={activeNavigationItem}
+      items={navigationItems}
+      onNavigate={(nextView) => setView(nextView as CustomerView)}
+    >
+      <div className="space-y-6">
+        <header className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Customer portal
           </p>
-          <h2 className="text-2xl font-semibold tracking-tight">Your order has been placed.</h2>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            Welcome, {displayName}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            {confirmationOrderNo
-              ? `Order #${confirmationOrderNo}`
-              : `Order reference ${confirmationFallback ?? ""}`}
+            Browse products, review your cart, and manage your orders.
           </p>
-          <p className="text-sm text-muted-foreground">
-            Your cart has been cleared. A staff member will confirm product availability and your requested delivery schedule. Payment is arranged and recorded by staff.
-          </p>
-          <div className="flex flex-col justify-center gap-2 pt-2 sm:flex-row">
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setView("orders")}
-            >
-              View my orders
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              onClick={() => setView("products")}
-            >
-              Continue shopping
-            </button>
-          </div>
-        </section>
-      ) : null}
-    </div>
+        </header>
+
+        {error ? <Notice message={error} /> : null}
+        {notice ? <Notice message={notice} tone="success" /> : null}
+
+        {view === "products" ? renderProductCatalog() : null}
+        {view === "cart" ? renderCart() : null}
+        {view === "checkout" ? renderCheckout() : null}
+        {view === "orders" ? renderOrders() : null}
+
+        {view === "confirmation" ? (
+          <section className="mx-auto max-w-xl space-y-4 rounded-xl border border-border bg-card p-6 text-center sm:p-8">
+            <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-2xl text-primary">
+              ✓
+            </div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+              Order confirmation
+            </p>
+            <h2 className="text-2xl font-semibold tracking-tight">Your order has been placed.</h2>
+            <p className="text-sm text-muted-foreground">
+              {confirmationOrderNo
+                ? `Order #${confirmationOrderNo}`
+                : `Order reference ${confirmationFallback ?? ""}`}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Your cart has been cleared. A staff member will confirm product availability and your requested delivery schedule. Payment is arranged and recorded by staff.
+            </p>
+            <div className="flex flex-col justify-center gap-2 pt-2 sm:flex-row">
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => setView("orders")}
+              >
+                View my orders
+              </button>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => setView("products")}
+              >
+                Continue shopping
+              </button>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </WorkspaceShell>
   );
 }

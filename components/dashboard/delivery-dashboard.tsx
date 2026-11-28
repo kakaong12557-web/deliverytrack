@@ -18,6 +18,7 @@ import {
   buttonClass,
   secondaryButtonClass,
 } from "./shared";
+import { WorkspaceShell } from "./workspace-shell";
 
 type DeliveryUpdateStatus = "in_transit" | "delivered" | "failed";
 type CapturedLocation = {
@@ -284,20 +285,20 @@ export function DeliveryDashboard({
   const deliveryForHistory = (deliveryId: string) =>
     deliveries.find((delivery) => delivery.delivery_id === deliveryId);
 
-  return (
-    <div className="space-y-6">
-      <header className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Delivery driver workspace
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          My deliveries
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Welcome, {displayName}. Only deliveries assigned to your account appear here.
-        </p>
-      </header>
+  const navigationItems = [
+    { id: "deliveries", label: "My deliveries" },
+    { id: "history", label: "Delivery history" },
+  ];
 
+  return (
+    <WorkspaceShell
+      role="delivery"
+      displayName={displayName}
+      activeItem={tab}
+      items={navigationItems}
+      onNavigate={(nextTab) => setTab(nextTab as WorkspaceTab)}
+    >
+      <div className="space-y-6">
       {error ? <Notice message={error} /> : null}
       {notice ? <Notice message={notice} tone="success" /> : null}
 
@@ -314,24 +315,7 @@ export function DeliveryDashboard({
         ))}
       </div>
 
-      <nav aria-label="Delivery workspace" className="flex gap-2 border-b border-border">
-        <button
-          type="button"
-          aria-current={tab === "deliveries" ? "page" : undefined}
-          className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === "deliveries" ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`}
-          onClick={() => setTab("deliveries")}
-        >
-          My deliveries
-        </button>
-        <button
-          type="button"
-          aria-current={tab === "history" ? "page" : undefined}
-          className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === "history" ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`}
-          onClick={() => setTab("history")}
-        >
-          Delivery history
-        </button>
-      </nav>
+
 
       {tab === "deliveries" ? (
         <section className="space-y-4">
@@ -624,6 +608,7 @@ export function DeliveryDashboard({
           </section>
         </div>
       ) : null}
-    </div>
+      </div>
+    </WorkspaceShell>
   );
 }

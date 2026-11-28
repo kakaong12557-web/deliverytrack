@@ -23,6 +23,7 @@ import type {
   DeliveryStatusHistory,
   DeliveryLocationRecord,
 } from "./types";
+import { WorkspaceShell } from "./workspace-shell";
 import {
   EmptyState,
   Notice,
@@ -124,15 +125,15 @@ function getManilaDate(offsetDays = 0): string {
 }
 
 const sections: { id: Section; label: string }[] = [
-  { id: "overview", label: "Overview" },
+  { id: "overview", label: "Dashboard" },
   { id: "products", label: "Products" },
+  { id: "customers", label: "Customers" },
+  { id: "users", label: "User management" },
   { id: "orders", label: "Orders" },
   { id: "inventory", label: "Inventory" },
   { id: "deliveries", label: "Delivery tracking" },
   { id: "deliveryHistory", label: "Delivery history" },
   { id: "gps", label: "GPS location records" },
-  { id: "customers", label: "Customers" },
-  { id: "users", label: "Users" },
   { id: "reports", label: "Reports" },
 ];
 
@@ -2006,32 +2007,18 @@ export function AdminDashboard({
   }[section]();
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">{role === "admin" ? "Administrator" : "Staff"} workspace</p>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Welcome, {displayName}
-        </h1>
-      </header>
-
-      {error ? <Notice message={error} /> : null}
-      {notice ? <Notice message={notice} tone="success" /> : null}
-
-      <nav aria-label="Management sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-        {visibleSections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-current={section === item.id ? "page" : undefined}
-            className={`shrink-0 rounded-md px-3 py-2 text-sm font-medium transition ${section === item.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-            onClick={() => setSection(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      {loading ? <EmptyState>Loading records...</EmptyState> : activeView}
-    </div>
+    <WorkspaceShell
+      role={role}
+      displayName={displayName}
+      activeItem={section}
+      items={visibleSections}
+      onNavigate={(nextSection) => setSection(nextSection as Section)}
+    >
+      <div className="space-y-5">
+        {error ? <Notice message={error} /> : null}
+        {notice ? <Notice message={notice} tone="success" /> : null}
+        {loading ? <EmptyState>Loading records...</EmptyState> : activeView}
+      </div>
+    </WorkspaceShell>
   );
 }
