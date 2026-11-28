@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getProductImageUrl, ProductImageView } from "./product-images";
 import { WorkspaceShell } from "./workspace-shell";
@@ -12,6 +13,8 @@ import type {
   OrderDetail,
   ProductCategory,
   ProductWithStock,
+  DeliveryStatusHistory,
+  DeliveryLocationRecord,
 } from "./types";
 import {
   EmptyState,
@@ -23,7 +26,7 @@ import {
   secondaryButtonClass,
 } from "./shared";
 
-type CustomerView = "products" | "cart" | "checkout" | "confirmation" | "orders";
+type CustomerView = "products" | "cart" | "checkout" | "confirmation" | "orders" | "orderDetail" | "deliveryStatus" | "account";
 type CartLine = {
   productId: string;
   product: ProductWithStock | null;
@@ -69,7 +72,18 @@ export function CustomerDashboard({
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
+  const [deliveryLocations, setDeliveryLocations] = useState<DeliveryLocationRecord[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [recipientName, setRecipientName] = useState("");
@@ -135,6 +149,8 @@ export function CustomerDashboard({
       setOrders([]);
       setOrderDetails([]);
       setDeliveries([]);
+      setDeliveryHistory([]);
+      setDeliveryLocations([]);
       setCart({});
       setError("Your customer profile is not available. Contact the administrator.");
       setLoading(false);
@@ -142,6 +158,10 @@ export function CustomerDashboard({
       return;
     }
 
+    setProfileName(customerRecord.customer_name ?? "");
+    setProfileEmail(customerRecord.email ?? "");
+    setProfilePhone(customerRecord.contact_number ?? "");
+    setProfileAddress(customerRecord.address ?? "");
     setRecipientName(customerRecord.customer_name ?? "");
     setContactNumber(customerRecord.contact_number ?? "");
     const savedAddress = splitSavedAddress(customerRecord.address);
@@ -212,13 +232,55 @@ export function CustomerDashboard({
             deliveriesResult.error?.message ??
             "Unable to load order details.",
         );
+        setOrderDetails([]);
+        setDeliveries([]);
+        setDeliveryHistory([]);
+        setDeliveryLocations([]);
       } else {
-        setOrderDetails(detailsResult.data ?? []);
-        setDeliveries(deliveriesResult.data ?? []);
+        const detailRows = detailsResult.data ?? [];
+        const deliveryRows = deliveriesResult.data ?? [];
+        setOrderDetails(detailRows);
+        setDeliveries(deliveryRows);
+
+        const deliveryIds = deliveryRows.map((delivery) => delivery.delivery_id);
+        if (deliveryIds.length > 0) {
+          const [historyResult, locationResult] = await Promise.all([
+            supabase
+              .from("delivery_status_history")
+              .select("*")
+              .in("delivery_id", deliveryIds)
+              .order("created_at", { ascending: true })
+              .limit(500),
+            supabase
+              .from("delivery_location_records")
+              .select("*")
+              .in("delivery_id", deliveryIds)
+              .order("captured_at", { ascending: false })
+              .limit(100),
+          ]);
+
+          if (historyResult.error || locationResult.error) {
+            setError(
+              historyResult.error?.message ??
+                locationResult.error?.message ??
+                "Unable to load delivery tracking history.",
+            );
+            setDeliveryHistory([]);
+            setDeliveryLocations([]);
+          } else {
+            setDeliveryHistory(historyResult.data ?? []);
+            setDeliveryLocations(locationResult.data ?? []);
+          }
+        } else {
+          setDeliveryHistory([]);
+          setDeliveryLocations([]);
+        }
       }
     } else {
       setOrderDetails([]);
       setDeliveries([]);
+      setDeliveryHistory([]);
+      setDeliveryLocations([]);
     }
 
     setLoading(false);
@@ -382,17 +444,115 @@ export function CustomerDashboard({
     await loadData();
   };
 
+  const saveCustomerProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setProfileError(null);
+    setProfileNotice(null);
+
+    if (!customer) {
+      setProfileError("Your customer profile is not available.");
+      return;
+    }
+    if (profileName.trim().length < 2) {
+      setProfileError("Enter your full name.");
+      return;
+    }
+    if (profilePhone.replace(/\\D/g, "").length < 7) {
+      setProfileError("Enter a valid contact number.");
+      return;
+    }
+    const addressParts = profileAddress
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (
+      addressParts.length < 3 ||
+      addressParts[0].length < 5 ||
+      addressParts[addressParts.length - 2].length < 2 ||
+      addressParts[addressParts.length - 1].length < 2
+    ) {
+      setProfileError(
+        "Enter the street or barangay, city or municipality, and province, separated by commas.",
+      );
+      return;
+    }
+
+    setProfileSaving(true);
+    const { data, error: updateError } = await supabase
+      .from("customers")
+      .update({
+        customer_name: profileName.trim(),
+        contact_number: profilePhone.trim(),
+        address: profileAddress.trim(),
+      })
+      .eq("customer_id", customer.customer_id)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle();
+
+    if (updateError || !data) {
+      setProfileError(
+        updateError?.message ?? "Your profile could not be updated. Please try again.",
+      );
+      setProfileSaving(false);
+      return;
+    }
+
+    setCustomer(data);
+    setProfileName(data.customer_name);
+    setProfilePhone(data.contact_number ?? "");
+    setProfileAddress(data.address);
+    setRecipientName(data.customer_name);
+    setContactNumber(data.contact_number ?? "");
+    const savedAddress = splitSavedAddress(data.address);
+    setAddressLine(savedAddress.addressLine);
+    setCity(savedAddress.city);
+    setProvince(savedAddress.province);
+    setProfileNotice("Your profile and default delivery information have been saved.");
+    setProfileSaving(false);
+  };
+
+  const selectedOrder =
+    orders.find((order) => order.order_id === selectedOrderId) ??
+    orders.find((order) => deliveries.some((delivery) => delivery.order_id === order.order_id)) ??
+    orders[0] ??
+    null;
+  const selectedDelivery = selectedOrder
+    ? deliveries.find((delivery) => delivery.order_id === selectedOrder.order_id) ?? null
+    : null;
+  const selectedOrderLines = selectedOrder
+    ? orderDetails.filter((line) => line.order_id === selectedOrder.order_id)
+    : [];
+  const selectedDeliveryHistory = selectedDelivery
+    ? deliveryHistory.filter((record) => record.delivery_id === selectedDelivery.delivery_id)
+    : [];
+  const selectedDeliveryLocations = selectedDelivery
+    ? deliveryLocations.filter((record) => record.delivery_id === selectedDelivery.delivery_id)
+    : [];
+  const latestRecordedLocation = selectedDeliveryLocations[0] ?? null;
+  const orderStatuses = Array.from(new Set(orders.map((order) => order.order_status)));
+  const filteredOrders =
+    orderStatusFilter === "all"
+      ? orders
+      : orders.filter((order) => order.order_status === orderStatusFilter);
+
   const navigationItems = [
     { id: "products", label: "Products" },
     { id: "cart", label: "My Cart (" + cartItemCount + ")" },
     { id: "orders", label: "My Orders" },
+    { id: "deliveryStatus", label: "Delivery Status" },
+    { id: "account", label: "My Account" },
   ];
   const activeNavigationItem =
-    view === "orders" || view === "confirmation"
+    view === "orders" || view === "orderDetail" || view === "confirmation"
       ? "orders"
-      : view === "cart" || view === "checkout"
-        ? "cart"
-        : "products";
+      : view === "deliveryStatus"
+        ? "deliveryStatus"
+        : view === "account"
+          ? "account"
+          : view === "cart" || view === "checkout"
+            ? "cart"
+            : "products";
 
   const renderProductCatalog = () => (
     <section className="space-y-4">
@@ -832,16 +992,46 @@ export function CustomerDashboard({
 
   const renderOrders = () => (
     <section className="space-y-4">
-      <SectionHeading title="My orders" description="Order status and delivery information." />
+      <SectionHeading
+        title="My orders"
+        description="Review your orders, item details, and latest recorded delivery updates."
+      />
+
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
+        <label className="block min-w-0">
+          <span className="sr-only">Filter orders by status</span>
+          <select
+            className={fieldClass}
+            value={orderStatusFilter}
+            onChange={(event) => setOrderStatusFilter(event.target.value)}
+          >
+            <option value="all">All statuses</option>
+            {orderStatuses.map((status) => (
+              <option key={status} value={status}>
+                {status.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex min-h-10 items-center text-sm text-muted-foreground sm:justify-end">
+          Showing {filteredOrders.length} of {orders.length} orders
+        </div>
+      </div>
+
       {loading ? (
         <EmptyState>Loading orders...</EmptyState>
-      ) : orders.length === 0 ? (
-        <EmptyState>You have not placed an order yet.</EmptyState>
+      ) : filteredOrders.length === 0 ? (
+        <EmptyState>
+          {orders.length === 0
+            ? "You have not placed an order yet."
+            : "No orders match the selected status."}
+        </EmptyState>
       ) : (
         <div className="space-y-3">
-          {orders.map((order) => {
+          {filteredOrders.map((order) => {
             const delivery = deliveries.find((item) => item.order_id === order.order_id);
             const lines = orderDetails.filter((item) => item.order_id === order.order_id);
+
             return (
               <article
                 key={order.order_id}
@@ -851,11 +1041,11 @@ export function CustomerDashboard({
                   <div className="min-w-0">
                     <p className="font-semibold">Order #{order.order_no}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDate(order.order_date)}
+                      Placed {formatDate(order.order_date)}
                     </p>
                     {delivery?.delivery_date ? (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Requested delivery: {formatDate(delivery.delivery_date)}
+                        Scheduled delivery: {formatDate(delivery.delivery_date)}
                       </p>
                     ) : null}
                   </div>
@@ -864,37 +1054,39 @@ export function CustomerDashboard({
                     {delivery ? <StatusBadge status={delivery.delivery_status} /> : null}
                   </div>
                 </div>
+
                 <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-muted-foreground">
-                    {lines.length} product line{lines.length === 1 ? "" : "s"}
-                    {delivery?.tracking_number ? ` · ${delivery.tracking_number}` : ""}
+                    {lines.length} item line{lines.length === 1 ? "" : "s"}
+                    {delivery?.tracking_number ? " · " + delivery.tracking_number : ""}
                   </p>
-                  <strong>{formatCurrency(order.total_amount)}</strong>
+                  <strong className="tabular-nums">{formatCurrency(order.total_amount)}</strong>
                 </div>
-                {delivery?.remarks ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Delivery notes: {delivery.remarks}
-                  </p>
-                ) : null}
-                {lines.length > 0 ? (
-                  <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
-                    {lines.map((line) => (
-                      <li
-                        key={line.order_detail_id}
-                        className="flex justify-between gap-3"
-                      >
-                        <span>
-                          {line.quantity} ×{" "}
-                          {products.find((product) => product.product_id === line.product_id)?.product_name ??
-                            "Product"}
-                        </span>
-                        <span className="shrink-0">
-                          {formatCurrency(line.subtotal ?? 0)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  {delivery ? (
+                    <button
+                      type="button"
+                      className={secondaryButtonClass}
+                      onClick={() => {
+                        setSelectedOrderId(order.order_id);
+                        setView("deliveryStatus");
+                      }}
+                    >
+                      Track delivery
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    onClick={() => {
+                      setSelectedOrderId(order.order_id);
+                      setView("orderDetail");
+                    }}
+                  >
+                    View details
+                  </button>
+                </div>
               </article>
             );
           })}
@@ -903,26 +1095,345 @@ export function CustomerDashboard({
     </section>
   );
 
+  const renderOrderDetail = (deliveryView = false) => {
+    if (!selectedOrder) {
+      return (
+        <section className="space-y-4">
+          <SectionHeading
+            title={deliveryView ? "Delivery status" : "Order details"}
+            description="Your order and delivery information will appear here."
+          />
+          <EmptyState>You do not have an order to display yet.</EmptyState>
+          <button type="button" className={secondaryButtonClass} onClick={() => setView("orders")}>
+            Back to My Orders
+          </button>
+        </section>
+      );
+    }
+
+    const timelineEvents = [
+      {
+        id: "order-" + selectedOrder.order_id,
+        label: "Order placed",
+        date: selectedOrder.order_date,
+        remarks: null as string | null,
+      },
+      ...selectedDeliveryHistory.map((record) => ({
+        id: record.delivery_status_history_id,
+        label: record.new_status.replaceAll("_", " "),
+        date: record.created_at,
+        remarks: record.remarks,
+      })),
+    ];
+
+    return (
+      <section className="space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <button
+              type="button"
+              className="mb-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+              onClick={() => setView("orders")}
+            >
+              ← Back to My Orders
+            </button>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Customer portal
+            </p>
+            <h2 className="mt-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
+              Order #{selectedOrder.order_no}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Placed {formatDate(selectedOrder.order_date)} · {selectedOrderLines.length} item line(s)
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <StatusBadge status={selectedOrder.order_status} />
+            {selectedDelivery ? <StatusBadge status={selectedDelivery.delivery_status} /> : null}
+          </div>
+        </div>
+
+        {selectedDelivery ? (
+          <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <SectionHeading
+              title="Delivery progress"
+              description="Updates below come from delivery records saved by staff or the assigned driver."
+            />
+            {timelineEvents.length === 0 ? (
+              <EmptyState>No delivery updates have been recorded yet.</EmptyState>
+            ) : (
+              <ol className="space-y-0">
+                {timelineEvents.map((event, index) => (
+                  <li key={event.id} className="relative flex gap-3 pb-5 last:pb-0">
+                    <div className="flex w-5 shrink-0 flex-col items-center">
+                      <span className="mt-1 grid size-5 place-items-center rounded-full border border-primary bg-primary text-[10px] font-semibold text-primary-foreground">
+                        {index === 0 ? "✓" : index + 1}
+                      </span>
+                      {index < timelineEvents.length - 1 ? (
+                        <span className="mt-1 min-h-8 w-px flex-1 bg-border" />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium capitalize">{event.label}</p>
+                        <time className="text-xs text-muted-foreground">
+                          {formatDate(event.date)}
+                        </time>
+                      </div>
+                      {event.remarks ? (
+                        <p className="mt-1 break-words text-sm text-muted-foreground">
+                          {event.remarks}
+                        </p>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="font-medium">Delivery has not been assigned yet.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your order is still being processed. Tracking information will appear after a delivery record is created.
+            </p>
+          </div>
+        )}
+
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
+          <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <SectionHeading title="Order items" description="Products, quantities, and prices recorded for this order." />
+            {selectedOrderLines.length === 0 ? (
+              <EmptyState>No item details are available for this order.</EmptyState>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[440px] text-left text-sm">
+                  <thead className="border-b border-border text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-2 pr-3 font-medium">Product</th>
+                      <th className="py-2 px-3 text-right font-medium">Qty</th>
+                      <th className="py-2 px-3 text-right font-medium">Unit price</th>
+                      <th className="py-2 pl-3 text-right font-medium">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedOrderLines.map((line) => {
+                      const product = products.find((item) => item.product_id === line.product_id);
+                      return (
+                        <tr key={line.order_detail_id} className="border-b border-border last:border-0">
+                          <td className="py-3 pr-3 font-medium">
+                            {product?.product_name ?? "Product no longer available"}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">{line.quantity}</td>
+                          <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(line.unit_price)}</td>
+                          <td className="py-3 pl-3 text-right tabular-nums">
+                            {formatCurrency(line.subtotal ?? line.unit_price * line.quantity)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="flex items-center justify-between border-t border-border pt-3">
+              <span className="font-medium">Order total</span>
+              <strong className="text-lg tabular-nums">{formatCurrency(selectedOrder.total_amount)}</strong>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Order value is not a payment receipt. Payment is arranged and recorded by staff.
+            </p>
+          </section>
+
+          <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <SectionHeading title="Delivery information" />
+            {selectedDelivery ? (
+              <dl className="grid grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+                <dt className="text-muted-foreground">Reference</dt>
+                <dd className="break-all font-medium">{selectedDelivery.tracking_number}</dd>
+                <dt className="text-muted-foreground">Status</dt>
+                <dd className="capitalize">{selectedDelivery.delivery_status.replaceAll("_", " ")}</dd>
+                <dt className="text-muted-foreground">Scheduled</dt>
+                <dd>{selectedDelivery.delivery_date ? formatDate(selectedDelivery.delivery_date) : "Not scheduled"}</dd>
+                <dt className="text-muted-foreground">Address</dt>
+                <dd className="break-words">{selectedDelivery.delivery_address}</dd>
+              </dl>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Delivery information will appear when staff creates a delivery record for this order.
+              </p>
+            )}
+            {selectedDelivery?.remarks ? (
+              <div className="rounded-lg bg-muted/60 p-3">
+                <p className="text-xs font-semibold text-muted-foreground">Delivery note</p>
+                <p className="mt-1 break-words text-sm">{selectedDelivery.remarks}</p>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+          <SectionHeading
+            title="Latest recorded delivery location"
+            description="A saved location from a delivery update. This is not live vehicle tracking."
+          />
+          {!selectedDelivery ? (
+            <EmptyState>No delivery has been assigned yet.</EmptyState>
+          ) : !latestRecordedLocation ? (
+            <EmptyState>No GPS location has been recorded for this delivery yet.</EmptyState>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-medium tabular-nums">
+                  {Number(latestRecordedLocation.latitude).toFixed(6)}, {Number(latestRecordedLocation.longitude).toFixed(6)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Recorded {formatDate(latestRecordedLocation.captured_at)}
+                  {latestRecordedLocation.accuracy_m !== null
+                    ? " · Accuracy ±" + Math.round(Number(latestRecordedLocation.accuracy_m)) + " m"
+                    : ""}
+                </p>
+              </div>
+              <a
+                className={secondaryButtonClass}
+                href={"https://www.google.com/maps?q=" + latestRecordedLocation.latitude + "," + latestRecordedLocation.longitude}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View recorded point
+              </a>
+            </div>
+          )}
+        </section>
+      </section>
+    );
+  };
+
+  const renderAccount = () => (
+    <section className="space-y-4">
+      <SectionHeading
+        title="My account"
+        description="Keep your contact and default delivery information up to date."
+      />
+
+      {profileError ? <Notice message={profileError} /> : null}
+      {profileNotice ? <Notice message={profileNotice} tone="success" /> : null}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(16rem,0.75fr)]">
+        <form
+          onSubmit={saveCustomerProfile}
+          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
+        >
+          <h3 className="text-lg font-semibold">Profile and delivery information</h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">Full name <span className="text-destructive">*</span></span>
+              <input
+                className={fieldClass}
+                value={profileName}
+                onChange={(event) => setProfileName(event.target.value)}
+                autoComplete="name"
+                maxLength={120}
+                required
+              />
+            </label>
+            <label className="block min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">Email address</span>
+              <input
+                className={fieldClass + " bg-muted/50 text-muted-foreground"}
+                type="email"
+                value={profileEmail}
+                readOnly
+                aria-describedby="profile-email-help"
+              />
+              <span id="profile-email-help" className="block text-xs text-muted-foreground">
+                Your sign-in email is managed by account security.
+              </span>
+            </label>
+            <label className="block min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">Phone number <span className="text-destructive">*</span></span>
+              <input
+                className={fieldClass}
+                type="tel"
+                value={profilePhone}
+                onChange={(event) => setProfilePhone(event.target.value)}
+                autoComplete="tel"
+                maxLength={30}
+                required
+              />
+            </label>
+            <label className="block min-w-0 space-y-1.5 sm:col-span-2">
+              <span className="text-sm font-medium">Default delivery address <span className="text-destructive">*</span></span>
+              <textarea
+                className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder="Street or barangay, city or municipality, province"
+                value={profileAddress}
+                onChange={(event) => setProfileAddress(event.target.value)}
+                autoComplete="street-address"
+                maxLength={500}
+                required
+              />
+              <span className="block text-xs text-muted-foreground">
+                Include the street or barangay, city or municipality, and province, separated by commas.
+              </span>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" className={buttonClass} disabled={profileSaving}>
+              {profileSaving ? "Saving changes..." : "Save changes"}
+            </button>
+            <p className="text-xs text-muted-foreground">
+              Your information is used for order and delivery records.
+            </p>
+          </div>
+        </form>
+
+        <aside className="h-fit space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+          <h3 className="text-lg font-semibold">Account security</h3>
+          <div className="space-y-1 text-sm text-muted-foreground">
+            <p>Role: Customer</p>
+            <p>Your account can access only your own orders, profile, and delivery information.</p>
+          </div>
+          <Link href="/auth/forgot-password" className={secondaryButtonClass}>
+            Change password
+          </Link>
+        </aside>
+      </div>
+    </section>
+  );
+
+
   return (
     <WorkspaceShell
       role="customer"
-      displayName={displayName}
+      displayName={customer?.customer_name ?? displayName}
       activeItem={activeNavigationItem}
       items={navigationItems}
-      onNavigate={(nextView) => setView(nextView as CustomerView)}
+      onNavigate={(nextView) => {
+        if (nextView === "deliveryStatus") {
+          const latestOrder =
+            orders.find((order) => deliveries.some((delivery) => delivery.order_id === order.order_id)) ??
+            orders[0] ??
+            null;
+          setSelectedOrderId(latestOrder?.order_id ?? null);
+        }
+        setView(nextView as CustomerView);
+      }}
     >
       <div className="space-y-6">
-        <header className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Customer portal
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            Welcome, {displayName}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Browse products, review your cart, and manage your orders.
-          </p>
-        </header>
+        {view === "products" ? (
+          <header className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Customer portal
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              Welcome, {customer?.customer_name ?? displayName}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Browse products, review your cart, and manage your orders.
+            </p>
+          </header>
+        ) : null}
 
         {error ? <Notice message={error} /> : null}
         {notice ? <Notice message={notice} tone="success" /> : null}
@@ -931,6 +1442,9 @@ export function CustomerDashboard({
         {view === "cart" ? renderCart() : null}
         {view === "checkout" ? renderCheckout() : null}
         {view === "orders" ? renderOrders() : null}
+        {view === "orderDetail" ? renderOrderDetail(false) : null}
+        {view === "deliveryStatus" ? renderOrderDetail(true) : null}
+        {view === "account" ? renderAccount() : null}
 
         {view === "confirmation" ? (
           <section className="mx-auto max-w-xl space-y-4 rounded-xl border border-border bg-card p-6 text-center sm:p-8">
