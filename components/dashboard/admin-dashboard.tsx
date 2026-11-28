@@ -2412,11 +2412,11 @@ export function AdminDashboard({
         </div>
       </form>
 
-      {profiles.length === 0 ? (
-        <EmptyState>No user accounts have registered.</EmptyState>
+      {profiles.filter((profile) => profile.status).length === 0 ? (
+        <EmptyState>No active user accounts are available. Removed accounts are kept as inactive history records.</EmptyState>
       ) : (
         <div className="space-y-2">
-          {profiles.map((profile) => (
+          {profiles.filter((profile) => profile.status).map((profile) => (
             <article key={profile.id} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="break-words font-medium">{profile.username}</p>
