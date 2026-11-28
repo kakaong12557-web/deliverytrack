@@ -45,6 +45,84 @@ type Section =
   | "users"
   | "reports";
 
+type ReportStatusBreakdown = {
+  status: string;
+  count: number;
+  order_value?: number;
+};
+
+type AdminReportingSummary = {
+  customers: number;
+  period: {
+    start_date: string;
+    end_date: string;
+  };
+  orders: {
+    total_count: number;
+    non_cancelled_count: number;
+    cancelled_count: number;
+    order_value: number;
+    all_status_order_value: number;
+    average_order_value: number;
+    delivered_count: number;
+    delivered_order_value: number;
+    status_breakdown: ReportStatusBreakdown[];
+  };
+  daily_order_values: Array<{
+    date: string;
+    order_count: number;
+    order_value: number;
+  }>;
+  top_products: Array<{
+    product_id: string;
+    product_name: string;
+    quantity_sold: number;
+    order_value: number;
+  }>;
+  deliveries: {
+    total_count: number;
+    delivered_count: number;
+    failed_count: number;
+    active_count: number;
+    cancelled_count: number;
+    completion_rate: number;
+    average_hours_to_completion: number | null;
+    status_breakdown: Array<{ status: string; count: number }>;
+  };
+  inventory: {
+    active_product_count: number;
+    total_stock_units: number;
+    low_stock_count: number;
+    out_of_stock_count: number;
+  };
+  stock_movements: {
+    stock_in_transactions: number;
+    stock_in_quantity: number;
+    stock_out_transactions: number;
+    stock_out_quantity: number;
+  };
+};
+
+function getManilaDate(offsetDays = 0): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "0";
+  const date = new Date(
+    Date.UTC(Number(value("year")), Number(value("month")) - 1, Number(value("day"))),
+  );
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 const sections: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "products", label: "Products" },
@@ -86,6 +164,48 @@ export function AdminDashboard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reportStartDate, setReportStartDate] = useState(() => getManilaDate(-29));
+  const [reportEndDate, setReportEndDate] = useState(() => getManilaDate());
+  const [appliedReportRange, setAppliedReportRange] = useState(() => ({
+    startDate: getManilaDate(-29),
+    endDate: getManilaDate(),
+  }));
+  const [reportData, setReportData] = useState<AdminReportingSummary | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const loadReportData = useCallback(async (startDate: string, endDate: string) => {
+    setReportLoading(true);
+    setReportError(null);
+
+    const { data, error: reportQueryError } = await supabase.rpc(
+      "get_admin_reporting_summary",
+      {
+        p_start_date: startDate,
+        p_end_date: endDate,
+      },
+    );
+
+    if (reportQueryError) {
+      setReportData(null);
+      setReportError(reportQueryError.message);
+    } else {
+      setReportData(data as unknown as AdminReportingSummary);
+    }
+
+    setReportLoading(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (section === "overview" || section === "reports") {
+      void loadReportData(appliedReportRange.startDate, appliedReportRange.endDate);
+    }
+  }, [
+    section,
+    appliedReportRange.startDate,
+    appliedReportRange.endDate,
+    loadReportData,
+  ]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -577,13 +697,26 @@ export function AdminDashboard({
 
   const renderOverview = () => (
     <div className="space-y-6">
-      <SectionHeading title="Overview" description="Current sales, inventory, orders, and delivery activity." />
+      <SectionHeading
+        title="Overview"
+        description={
+          reportData
+            ? `Order and inventory snapshot · ${reportData.period.start_date} to ${reportData.period.end_date}`
+            : "Current sales, inventory, orders, and delivery activity."
+        }
+      />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: "Delivered sales", value: formatCurrency(deliveredSales) },
-          { label: "Orders", value: String(orders.length) },
-          { label: "Customers", value: String(customers.length) },
-          { label: "Low-stock products", value: String(lowStockProducts.length) },
+          {
+            label: "Delivered order value",
+            value: formatCurrency(reportData?.orders.delivered_order_value ?? deliveredSales),
+          },
+          { label: "Orders in period", value: String(reportData?.orders.total_count ?? orders.length) },
+          { label: "Customers", value: String(reportData?.customers ?? customers.length) },
+          {
+            label: "Low-stock products",
+            value: String(reportData?.inventory.low_stock_count ?? lowStockProducts.length),
+          },
         ].map((item) => (
           <article key={item.label} className="rounded-xl border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">{item.label}</p>
@@ -1463,125 +1596,401 @@ export function AdminDashboard({
     </div>
   );
 
-  const renderReports = () => (
-    <div className="space-y-6">
-      <SectionHeading title="Reports" description="Recorded sales, orders, inventory, and delivery activity." />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: "Delivered sales", value: formatCurrency(deliveredSales) },
-          { label: "Total orders", value: String(orders.length) },
-          { label: "Active deliveries", value: String(activeDeliveries.length) },
-          { label: "Products at reorder level", value: String(lowStockProducts.length) },
-        ].map((item) => (
-          <article key={item.label} className="rounded-xl border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">{item.label}</p>
-            <p className="mt-2 text-xl font-semibold tabular-nums">{item.value}</p>
-          </article>
-        ))}
+  const applyReportPreset = (preset: "7days" | "30days" | "month") => {
+    const endDate = getManilaDate();
+    const startDate =
+      preset === "month"
+        ? `${endDate.slice(0, 7)}-01`
+        : getManilaDate(preset === "7days" ? -6 : -29);
+
+    setReportStartDate(startDate);
+    setReportEndDate(endDate);
+    setAppliedReportRange({ startDate, endDate });
+  };
+
+  const applyCustomReportRange = () => {
+    if (!reportStartDate || !reportEndDate) {
+      setReportError("Choose both a start date and an end date.");
+      return;
+    }
+    if (reportEndDate < reportStartDate) {
+      setReportError("The report end date must be on or after the start date.");
+      return;
+    }
+    const days =
+      (Date.parse(`${reportEndDate}T00:00:00Z`) -
+        Date.parse(`${reportStartDate}T00:00:00Z`)) /
+      86400000;
+    if (days > 365) {
+      setReportError("Choose a reporting period of 366 days or fewer.");
+      return;
+    }
+    setAppliedReportRange({
+      startDate: reportStartDate,
+      endDate: reportEndDate,
+    });
+  };
+
+  const renderReports = () => {
+    const report = reportData;
+    const maximumDailyOrderValue = Math.max(
+      1,
+      ...(report?.daily_order_values ?? []).map((item) => item.order_value),
+    );
+
+    return (
+      <div className="space-y-6">
+        <SectionHeading
+          title="Reports"
+          description="Sales value, orders, inventory movement, and delivery performance from recorded Supabase data."
+        />
+
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <div>
+            <h3 className="font-semibold">Reporting period</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Dates use Philippine time. Choose a period of up to 366 days.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <label className="min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">From</span>
+              <input
+                className={fieldClass}
+                type="date"
+                value={reportStartDate}
+                max={reportEndDate || undefined}
+                onChange={(event) => setReportStartDate(event.target.value)}
+              />
+            </label>
+            <label className="min-w-0 space-y-1.5">
+              <span className="text-sm font-medium">To</span>
+              <input
+                className={fieldClass}
+                type="date"
+                value={reportEndDate}
+                min={reportStartDate || undefined}
+                max={getManilaDate()}
+                onChange={(event) => setReportEndDate(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className={buttonClass + " sm:col-span-2 xl:col-span-1 xl:self-end"}
+              disabled={reportLoading}
+              onClick={applyCustomReportRange}
+            >
+              {reportLoading ? "Loading report..." : "Apply period"}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={reportLoading}
+              onClick={() => applyReportPreset("7days")}
+            >
+              Last 7 days
+            </button>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={reportLoading}
+              onClick={() => applyReportPreset("30days")}
+            >
+              Last 30 days
+            </button>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={reportLoading}
+              onClick={() => applyReportPreset("month")}
+            >
+              This month
+            </button>
+          </div>
+        </section>
+
+        {reportError ? <Notice message={reportError} /> : null}
+
+        {reportLoading ? (
+          <EmptyState>Calculating report from recorded orders, inventory, and deliveries...</EmptyState>
+        ) : report ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {
+                  label: "Order value · excluding cancelled",
+                  value: formatCurrency(report.orders.order_value),
+                },
+                {
+                  label: "Delivered order value",
+                  value: formatCurrency(report.orders.delivered_order_value),
+                },
+                {
+                  label: "Orders placed",
+                  value: String(report.orders.total_count),
+                },
+                {
+                  label: "Delivery completion",
+                  value: `${Number(report.deliveries.completion_rate).toFixed(1)}%`,
+                },
+              ].map((item) => (
+                <article key={item.label} className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-sm text-muted-foreground">{item.label}</p>
+                  <p className="mt-2 text-xl font-semibold tabular-nums sm:text-2xl">{item.value}</p>
+                </article>
+              ))}
+            </div>
+
+            <p className="text-xs leading-5 text-muted-foreground">
+              Report period: {report.period.start_date} to {report.period.end_date}. Order values are based on submitted order totals, not collected payments. Cancelled orders are excluded from the primary order value and product ranking.
+            </p>
+
+            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+              <SectionHeading
+                title="Daily order value"
+                description="Non-cancelled order value by order date."
+              />
+              {report.daily_order_values.length === 0 ? (
+                <EmptyState>No order activity is recorded for this period.</EmptyState>
+              ) : (
+                <div className="overflow-x-auto pb-2">
+                  <div className="flex h-56 min-w-max items-end gap-2">
+                    {report.daily_order_values.map((day) => {
+                      const barHeight =
+                        day.order_value > 0
+                          ? Math.max(4, (day.order_value / maximumDailyOrderValue) * 100)
+                          : 0;
+                      return (
+                        <div
+                          key={day.date}
+                          className="flex h-full w-12 flex-col items-center justify-end gap-2"
+                          title={`${day.date}: ${formatCurrency(day.order_value)} · ${day.order_count} orders`}
+                        >
+                          <span className="text-[10px] tabular-nums text-muted-foreground">
+                            {day.order_value > 0 ? formatCurrency(day.order_value) : ""}
+                          </span>
+                          <div className="flex h-36 w-full items-end rounded-t bg-muted">
+                            <div
+                              className="w-full rounded-t bg-primary"
+                              style={{ height: `${barHeight}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] text-muted-foreground">
+                            {day.date.slice(8, 10)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
+                <SectionHeading
+                  title="Order status summary"
+                  description={`${report.orders.non_cancelled_count} non-cancelled orders · average ${formatCurrency(report.orders.average_order_value)}`}
+                />
+                {report.orders.status_breakdown.length === 0 ? (
+                  <EmptyState>No orders in this period.</EmptyState>
+                ) : (
+                  <div className="space-y-3">
+                    {report.orders.status_breakdown.map((item) => {
+                      const share =
+                        report.orders.total_count > 0
+                          ? (item.count / report.orders.total_count) * 100
+                          : 0;
+                      return (
+                        <div key={item.status} className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-3 text-sm">
+                            <span className="capitalize">{item.status.replaceAll("_", " ")}</span>
+                            <span className="tabular-nums text-muted-foreground">
+                              {item.count} · {formatCurrency(item.order_value ?? 0)}
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${share}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
+                <SectionHeading
+                  title="Delivery performance"
+                  description="Delivery records created within the selected period."
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { label: "Total deliveries", value: report.deliveries.total_count },
+                    { label: "Delivered", value: report.deliveries.delivered_count },
+                    { label: "Failed", value: report.deliveries.failed_count },
+                    { label: "Active", value: report.deliveries.active_count },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-lg bg-muted/50 p-3">
+                      <p className="text-xs text-muted-foreground">{item.label}</p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Completion rate</p>
+                    <p className="text-xl font-semibold tabular-nums">
+                      {Number(report.deliveries.completion_rate).toFixed(1)}%
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-muted-foreground">Average time to completion</p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {report.deliveries.average_hours_to_completion === null
+                        ? "Not available"
+                        : `${Number(report.deliveries.average_hours_to_completion).toFixed(1)} hours`}
+                    </p>
+                  </div>
+                </div>
+                {report.deliveries.total_count === 0 ? (
+                  <p className="text-xs text-muted-foreground">No delivery records were created during this period.</p>
+                ) : null}
+              </section>
+            </div>
+
+            <section className="space-y-3">
+              <SectionHeading
+                title="Top products"
+                description="Ranked by quantity on non-cancelled orders in this period."
+              />
+              {report.top_products.length === 0 ? (
+                <EmptyState>No product sales are recorded for this period.</EmptyState>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                    <thead className="bg-muted/70 text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Product</th>
+                        <th className="px-4 py-3 text-right font-medium">Quantity ordered</th>
+                        <th className="px-4 py-3 text-right font-medium">Order value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.top_products.map((item) => (
+                        <tr key={item.product_id} className="border-t border-border">
+                          <td className="px-4 py-3 font-medium">{item.product_name}</td>
+                          <td className="px-4 py-3 text-right tabular-nums">{item.quantity_sold}</td>
+                          <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(item.order_value)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <SectionHeading
+                  title="Current inventory summary"
+                  description="Snapshot of active products at the time the report is generated."
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { label: "Active products", value: report.inventory.active_product_count },
+                    { label: "Units in stock", value: report.inventory.total_stock_units },
+                    { label: "At or below reorder", value: report.inventory.low_stock_count },
+                    { label: "Out of stock", value: report.inventory.out_of_stock_count },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-lg bg-muted/50 p-3">
+                      <p className="text-xs text-muted-foreground">{item.label}</p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <SectionHeading
+                  title="Stock movement"
+                  description="Stock transactions recorded within the selected period."
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <p className="text-xs text-muted-foreground">Stock in</p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      +{report.stock_movements.stock_in_quantity}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {report.stock_movements.stock_in_transactions} transaction(s)
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 p-3">
+                    <p className="text-xs text-muted-foreground">Stock out</p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      −{report.stock_movements.stock_out_quantity}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {report.stock_movements.stock_out_transactions} transaction(s)
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <section className="space-y-3">
+              <SectionHeading
+                title="Recent order records"
+                description="Latest order records currently loaded in the management workspace."
+              />
+              {orders.length === 0 ? (
+                <EmptyState>No order records are available.</EmptyState>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+                    <thead className="bg-muted/70 text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Order</th>
+                        <th className="px-4 py-3 font-medium">Customer</th>
+                        <th className="px-4 py-3 font-medium">Date</th>
+                        <th className="px-4 py-3 font-medium">Status</th>
+                        <th className="px-4 py-3 text-right font-medium">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orders.slice(0, 20).map((order) => (
+                        <tr key={order.order_id} className="border-t border-border">
+                          <td className="px-4 py-3 font-medium">#{order.order_no}</td>
+                          <td className="px-4 py-3">
+                            {customerForOrder(order)?.customer_name ?? "Customer"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                            {formatDate(order.order_date)}
+                          </td>
+                          <td className="px-4 py-3"><StatusBadge status={order.order_status} /></td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                            {formatCurrency(order.total_amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <EmptyState>Report data is not available for the selected period.</EmptyState>
+        )}
       </div>
-
-      <section className="space-y-3">
-        <SectionHeading title="Sales and order records" />
-        {orders.length === 0 ? (
-          <EmptyState>No order data is available for reporting.</EmptyState>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[620px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Order</th>
-                  <th className="px-4 py-3 font-medium">Customer</th>
-                  <th className="px-4 py-3 font-medium">Date</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 text-right font-medium">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((order) => (
-                  <tr key={order.order_id} className="border-t border-border">
-                    <td className="px-4 py-3 font-medium">#{order.order_no}</td>
-                    <td className="px-4 py-3">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(order.order_date)}</td>
-                    <td className="px-4 py-3"><StatusBadge status={order.order_status} /></td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">{formatCurrency(order.total_amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <SectionHeading title="Inventory report" />
-        {products.length === 0 ? (
-          <EmptyState>No inventory records are available.</EmptyState>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Product</th>
-                  <th className="px-4 py-3 font-medium">Current stock</th>
-                  <th className="px-4 py-3 font-medium">Reorder level</th>
-                  <th className="px-4 py-3 font-medium">Stock status</th>
-                  <th className="px-4 py-3 font-medium">Last updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {products.map((product) => (
-                  <tr key={product.product_id} className="border-t border-border">
-                    <td className="px-4 py-3 font-medium">{product.product_name}</td>
-                    <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
-                    <td className="px-4 py-3 tabular-nums">{product.reorder_level}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={product.current_stock <= product.reorder_level ? "low_stock" : "in_stock"} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(product.last_stock_updated)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <SectionHeading title="Delivery report" />
-        {deliveries.length === 0 ? (
-          <EmptyState>No delivery records are available.</EmptyState>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[620px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Tracking number</th>
-                  <th className="px-4 py-3 font-medium">Order</th>
-                  <th className="px-4 py-3 font-medium">Customer</th>
-                  <th className="px-4 py-3 font-medium">Scheduled date</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deliveries.map((delivery) => {
-                  const order = orders.find((item) => item.order_id === delivery.order_id);
-                  return (
-                    <tr key={delivery.delivery_id} className="border-t border-border">
-                      <td className="px-4 py-3 font-medium">{delivery.tracking_number}</td>
-                      <td className="px-4 py-3">#{order?.order_no ?? "—"}</td>
-                      <td className="px-4 py-3">{order ? customerForOrder(order)?.customer_name ?? "Customer" : "—"}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(delivery.delivery_date)}</td>
-                      <td className="px-4 py-3"><StatusBadge status={delivery.delivery_status} /></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
-  );
+    );
+  };
 
   const activeView = {
     overview: renderOverview,

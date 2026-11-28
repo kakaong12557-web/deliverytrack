@@ -47,6 +47,10 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
 
+## Management reporting
+
+The Reports page uses an administrator/staff-only database function to aggregate all records in the selected date period rather than relying on the dashboard's limited recent-record lists. Dates are interpreted in Philippine time, and the selected period can be up to 366 days. Reports include non-cancelled order value, delivered order value, order status distribution, daily order value, top products by quantity ordered, delivery completion metrics, stock movements during the period, and a current inventory snapshot. Order values are not payment collections; online payments are not processed or recorded by this system.
+
 ## Customer cart and checkout
 
 Each signed-in customer has one persistent cart stored in Supabase. Cart line items are isolated by customer ownership policies, and cart changes are validated against active products and current stock. The saved cart remains available after page refreshes and future sign-ins.

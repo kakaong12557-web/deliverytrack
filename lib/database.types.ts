@@ -596,6 +596,10 @@ export type Database = {
         }
         Returns: string
       }
+      get_admin_reporting_summary: {
+        Args: { p_end_date: string; p_start_date: string }
+        Returns: Json
+      }
       get_or_create_customer_cart: { Args: never; Returns: string }
       record_stock_transaction: {
         Args: {
