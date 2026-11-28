@@ -150,6 +150,109 @@ export type Database = {
           },
         ]
       }
+      delivery_location_records: {
+        Row: {
+          accuracy_m: number | null
+          captured_at: string
+          delivery_id: string
+          delivery_location_record_id: string
+          delivery_status_history_id: string | null
+          driver_user_id: string
+          latitude: number
+          longitude: number
+          recorded_at: string
+        }
+        Insert: {
+          accuracy_m?: number | null
+          captured_at: string
+          delivery_id: string
+          delivery_location_record_id?: string
+          delivery_status_history_id?: string | null
+          driver_user_id: string
+          latitude: number
+          longitude: number
+          recorded_at?: string
+        }
+        Update: {
+          accuracy_m?: number | null
+          captured_at?: string
+          delivery_id?: string
+          delivery_location_record_id?: string
+          delivery_status_history_id?: string | null
+          driver_user_id?: string
+          latitude?: number
+          longitude?: number
+          recorded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_location_records_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: false
+            referencedRelation: "deliveries"
+            referencedColumns: ["delivery_id"]
+          },
+          {
+            foreignKeyName: "delivery_location_records_delivery_status_history_id_fkey"
+            columns: ["delivery_status_history_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_status_history"
+            referencedColumns: ["delivery_status_history_id"]
+          },
+          {
+            foreignKeyName: "delivery_location_records_driver_user_id_fkey"
+            columns: ["driver_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      delivery_status_history: {
+        Row: {
+          created_at: string
+          delivery_id: string
+          delivery_status_history_id: string
+          new_status: string
+          previous_status: string | null
+          remarks: string | null
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          delivery_id: string
+          delivery_status_history_id?: string
+          new_status: string
+          previous_status?: string | null
+          remarks?: string | null
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          delivery_id?: string
+          delivery_status_history_id?: string
+          new_status?: string
+          previous_status?: string | null
+          remarks?: string | null
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_status_history_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: false
+            referencedRelation: "deliveries"
+            referencedColumns: ["delivery_id"]
+          },
+          {
+            foreignKeyName: "delivery_status_history_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inventory: {
         Row: {
           current_stock: number
@@ -376,6 +479,18 @@ export type Database = {
           p_remarks?: string
         }
         Returns: undefined
+      }
+      update_delivery_status_with_location: {
+        Args: {
+          p_accuracy_m?: number
+          p_captured_at?: string
+          p_delivery_id: string
+          p_latitude?: number
+          p_longitude?: number
+          p_new_status: string
+          p_remarks?: string
+        }
+        Returns: string
       }
       update_order_status: {
         Args: { p_new_status: string; p_order_id: string }

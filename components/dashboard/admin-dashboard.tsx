@@ -19,6 +19,8 @@ import type {
   ProductWithStock,
   Profile,
   StockTransaction,
+  DeliveryStatusHistory,
+  DeliveryLocationRecord,
 } from "./types";
 import {
   EmptyState,
@@ -36,6 +38,8 @@ type Section =
   | "orders"
   | "inventory"
   | "deliveries"
+  | "deliveryHistory"
+  | "gps"
   | "customers"
   | "users"
   | "reports";
@@ -45,7 +49,9 @@ const sections: { id: Section; label: string }[] = [
   { id: "products", label: "Products" },
   { id: "orders", label: "Orders" },
   { id: "inventory", label: "Inventory" },
-  { id: "deliveries", label: "Deliveries" },
+  { id: "deliveries", label: "Delivery tracking" },
+  { id: "deliveryHistory", label: "Delivery history" },
+  { id: "gps", label: "GPS location records" },
   { id: "customers", label: "Customers" },
   { id: "users", label: "Users" },
   { id: "reports", label: "Reports" },
@@ -71,6 +77,8 @@ export function AdminDashboard({
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
+  const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
+  const [locationRecords, setLocationRecords] = useState<DeliveryLocationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +97,8 @@ export function AdminDashboard({
       deliveryResult,
       profileResult,
       transactionResult,
+      historyResult,
+      locationResult,
     ] = await Promise.all([
       supabase.from("products").select("*").order("product_name").limit(200),
       supabase.from("inventory").select("*").limit(500),
@@ -98,6 +108,8 @@ export function AdminDashboard({
       supabase.from("deliveries").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("profiles").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("stock_transactions").select("*").order("transaction_date", { ascending: false }).limit(100),
+      supabase.from("delivery_status_history").select("*").order("created_at", { ascending: false }).limit(300),
+      supabase.from("delivery_location_records").select("*").order("captured_at", { ascending: false }).limit(200),
     ]);
 
     const firstError =
@@ -108,7 +120,9 @@ export function AdminDashboard({
       detailResult.error ??
       deliveryResult.error ??
       profileResult.error ??
-      transactionResult.error;
+      transactionResult.error ??
+      historyResult.error ??
+      locationResult.error;
 
     if (firstError) {
       setError(firstError.message);
@@ -136,6 +150,8 @@ export function AdminDashboard({
     setDeliveries(deliveryResult.data ?? []);
     setProfiles(profileResult.data ?? []);
     setTransactions(transactionResult.data ?? []);
+    setDeliveryHistory(historyResult.data ?? []);
+    setLocationRecords(locationResult.data ?? []);
     setLoading(false);
   }, [supabase]);
 
@@ -835,6 +851,126 @@ export function AdminDashboard({
     </div>
   );
 
+  const renderDeliveryHistory = () => (
+    <div className="space-y-4">
+      <SectionHeading
+        title="Delivery history"
+        description="Auditable delivery status changes from the database."
+      />
+      {deliveryHistory.length === 0 ? (
+        <EmptyState>No delivery status updates have been recorded.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <thead className="bg-muted/70 text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Tracking number</th>
+                <th className="px-4 py-3 font-medium">Order</th>
+                <th className="px-4 py-3 font-medium">Status change</th>
+                <th className="px-4 py-3 font-medium">Updated by</th>
+                <th className="px-4 py-3 font-medium">Date and time</th>
+                <th className="px-4 py-3 font-medium">Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deliveryHistory.map((record) => {
+                const delivery = deliveries.find((item) => item.delivery_id === record.delivery_id);
+                const order = delivery
+                  ? orders.find((item) => item.order_id === delivery.order_id)
+                  : undefined;
+                const actor = profiles.find((profile) => profile.id === record.updated_by);
+                return (
+                  <tr key={record.delivery_status_history_id} className="border-t border-border">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium">
+                      {delivery?.tracking_number ?? "Delivery"}
+                    </td>
+                    <td className="px-4 py-3">{order ? `#${order.order_no}` : "—"}</td>
+                    <td className="px-4 py-3">
+                      <span className="capitalize">
+                        {record.previous_status
+                          ? `${record.previous_status.replaceAll("_", " ")} → `
+                          : "Created as "}
+                        {record.new_status.replaceAll("_", " ")}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">{actor?.username ?? "System"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      {formatDate(record.created_at)}
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-muted-foreground">
+                      {record.remarks || "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderGpsRecords = () => (
+    <div className="space-y-4">
+      <SectionHeading
+        title="GPS location records"
+        description="Optional coordinates captured by drivers when they confirm a delivery update. No continuous tracking."
+      />
+      {locationRecords.length === 0 ? (
+        <EmptyState>No device locations have been submitted by delivery personnel.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <thead className="bg-muted/70 text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Tracking number</th>
+                <th className="px-4 py-3 font-medium">Driver</th>
+                <th className="px-4 py-3 font-medium">Coordinates</th>
+                <th className="px-4 py-3 font-medium">Accuracy</th>
+                <th className="px-4 py-3 font-medium">Captured at</th>
+                <th className="px-4 py-3 font-medium">Map</th>
+              </tr>
+            </thead>
+            <tbody>
+              {locationRecords.map((record) => {
+                const delivery = deliveries.find((item) => item.delivery_id === record.delivery_id);
+                const driver = profiles.find((profile) => profile.id === record.driver_user_id);
+                const mapUrl = `https://www.google.com/maps?q=${record.latitude},${record.longitude}`;
+                return (
+                  <tr key={record.delivery_location_record_id} className="border-t border-border">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium">
+                      {delivery?.tracking_number ?? "Delivery"}
+                    </td>
+                    <td className="px-4 py-3">{driver?.username ?? "Delivery personnel"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">
+                      {record.latitude.toFixed(6)}, {record.longitude.toFixed(6)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      {record.accuracy_m === null ? "Not provided" : `±${Math.round(record.accuracy_m)} m`}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      {formatDate(record.captured_at)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <a
+                        href={mapUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-primary underline underline-offset-2"
+                      >
+                        Open map
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
   const renderCustomers = () => (
     <div className="space-y-4">
       <SectionHeading title="Customers" description="Customer accounts and contact information." />
@@ -1076,6 +1212,8 @@ export function AdminDashboard({
     orders: renderOrders,
     inventory: renderInventory,
     deliveries: renderDeliveries,
+    deliveryHistory: renderDeliveryHistory,
+    gps: renderGpsRecords,
     customers: renderCustomers,
     users: renderUsers,
     reports: renderReports,

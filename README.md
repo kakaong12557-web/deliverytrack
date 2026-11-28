@@ -43,6 +43,10 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 4. Start the app with `npm run dev`.
 5. Open [http://localhost:3000](http://localhost:3000).
 
+## Delivery GPS and status history
+
+Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
+
 ## Product images and stock management
 
 Products may have an optional JPG, PNG, WEBP, or AVIF image (up to 5 MB). Images are stored in the public `product-images` Supabase Storage bucket; only active administrator and staff accounts can upload or remove them. Product creation records the starting stock in the same database transaction as the product, including a stock-in audit entry when the starting quantity is greater than zero. Editing an existing product also allows staff to enter an additional stock quantity; the product update and stock-in transaction are committed atomically.
