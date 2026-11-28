@@ -1,0 +1,2 @@
+comment on table public.delivery_location_records is
+  'Periodic device GPS samples recorded for assigned deliveries while delivery personnel keep the delivery page open and visible. Browser location permission is required. The application throttles automatic writes to about once per minute or after meaningful movement, and also supports manual captures. Tracking stops when the page is hidden or left; this is not background tracking.';
