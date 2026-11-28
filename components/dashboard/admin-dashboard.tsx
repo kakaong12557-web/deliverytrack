@@ -2318,6 +2318,39 @@ export function AdminDashboard({
     setSaving(false);
   };
 
+  const removeAccountAccess = async (profile: Profile) => {
+    const roleLabel = profile.role === "delivery" ? "delivery personnel" : "customer";
+    const confirmed = window.confirm(
+      `Remove login access for ${profile.username} (${roleLabel})? They will no longer be able to sign in. Historical orders, deliveries, payments, and audit records will be retained.`,
+    );
+    if (!confirmed) return;
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const { data, error: functionError } = await supabase.functions.invoke("admin-remove-account", {
+      body: { targetUserId: profile.id },
+    });
+
+    if (functionError || data?.error) {
+      let message = data?.error ?? functionError?.message ?? "Unable to remove account access.";
+      const context = (functionError as { context?: unknown } | null)?.context;
+      if (context instanceof Response) {
+        try {
+          const payload = await context.clone().json() as { error?: string };
+          if (payload.error) message = payload.error;
+        } catch {
+          // Keep the original function error when the response is not JSON.
+        }
+      }
+      setError(message);
+    } else {
+      setNotice(`Login access removed for ${profile.username}. Historical records were retained.`);
+      await loadData();
+    }
+    setSaving(false);
+  };
+
   const renderUsers = () => (
     <div className="space-y-5">
       <SectionHeading title="User accounts" description="Invite delivery personnel and manage customer and delivery account access." />
@@ -2401,14 +2434,18 @@ export function AdminDashboard({
                   <option value="delivery">Delivery</option>
                   <option value="admin">Administrator</option>
                 </select>
-                <button
-                  type="button"
-                  className={secondaryButtonClass}
-                  disabled={profile.id === userId}
-                  onClick={() => void updateProfile(profile.id, { status: !profile.status })}
-                >
-                  {profile.status ? "Deactivate account" : "Activate account"}
-                </button>
+                {profile.role !== "admin" ? (
+                  <button
+                    type="button"
+                    className={secondaryButtonClass + " border-rose-300 text-rose-700 hover:bg-rose-50"}
+                    disabled={profile.id === userId || saving || !profile.status}
+                    onClick={() => void removeAccountAccess(profile)}
+                  >
+                    {saving ? "Please wait..." : profile.status ? "Delete account" : "Access removed"}
+                  </button>
+                ) : (
+                  <span className="self-center text-xs text-muted-foreground">Protected administrator</span>
+                )}
               </div>
             </article>
           ))}
