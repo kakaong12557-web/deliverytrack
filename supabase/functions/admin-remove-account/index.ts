@@ -16,7 +16,7 @@ function isAllowedOrigin(origin: string | null): boolean {
   try {
     const parsed = new URL(origin);
     return parsed.protocol === "https:" &&
-      /^deliverytrack-[a-z0-9-]+\\.vercel\\.app$/i.test(parsed.hostname);
+      /^deliverytrack-[a-z0-9-]+\.vercel\.app$/i.test(parsed.hostname);
   } catch {
     return false;
   }
@@ -49,7 +49,7 @@ Deno.serve(async (request: Request) => {
     return new Response("ok", { headers: headers(origin) });
   }
   if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405, origin);
-  if (origin && !allowedOrigins.has(origin)) return respond({ error: "Origin not allowed." }, 403, null);
+  if (!isAllowedOrigin(origin)) return respond({ error: "Origin not allowed." }, 403, null);
 
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return respond({ error: "Authentication is required." }, 401, origin);
