@@ -346,8 +346,8 @@ export function AdminDashboard({
         p_unit_price: unitPrice,
         p_reorder_level: reorderLevel,
         p_initial_stock: initialStock,
-        p_image_path: uploadedImagePath,
-        p_category_id: selectedCategoryId,
+        p_image_path: uploadedImagePath ?? undefined,
+        p_category_id: selectedCategoryId ?? undefined,
       });
 
       if (createError) throw createError;

@@ -500,9 +500,9 @@ export type Database = {
       }
       create_product_with_stock_and_category: {
         Args: {
-          p_category_id: string
+          p_category_id?: string
           p_description: string
-          p_image_path: string
+          p_image_path?: string
           p_initial_stock: number
           p_product_name: string
           p_reorder_level: number
@@ -557,7 +557,7 @@ export type Database = {
       update_product_and_add_stock_with_category: {
         Args: {
           p_additional_stock: number
-          p_category_id: string
+          p_category_id?: string
           p_description: string
           p_product_id: string
           p_product_name: string
