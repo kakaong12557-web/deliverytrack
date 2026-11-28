@@ -733,6 +733,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      record_delivery_location: {
+        Args: {
+          p_accuracy_m?: number
+          p_captured_at?: string
+          p_delivery_id: string
+          p_latitude: number
+          p_longitude: number
+        }
+        Returns: string
+      }
       set_customer_cart_item: {
         Args: { p_product_id: string; p_quantity: number }
         Returns: undefined
