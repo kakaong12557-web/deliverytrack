@@ -28,7 +28,7 @@ export type WorkspaceNavigationItem = {
   label: string;
 };
 
-type WorkspaceRole = "admin" | "staff" | "customer" | "delivery";
+type WorkspaceRole = "admin" | "customer" | "delivery";
 
 type WorkspaceShellProps = {
   role: WorkspaceRole;
@@ -58,8 +58,6 @@ function roleLabel(role: WorkspaceRole) {
   switch (role) {
     case "admin":
       return "Administrator";
-    case "staff":
-      return "Staff";
     case "delivery":
       return "Delivery driver";
     default:
