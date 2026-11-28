@@ -194,7 +194,7 @@ export function AdminDashboard({
   displayName,
 }: {
   userId: string;
-  role: "admin" | "staff";
+  role: "admin";
   displayName: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -1798,7 +1798,7 @@ export function AdminDashboard({
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    This ledger records receipts and refunds entered by staff. It does not process online payments.
+                    This ledger records receipts and refunds entered by the Administrator. It does not process online payments.
                   </p>
                 </section>
 
@@ -2183,7 +2183,7 @@ export function AdminDashboard({
     const fullName = String(form.get("full_name") ?? "").trim();
     const email = String(form.get("email") ?? "").trim().toLowerCase();
     const contactNumber = String(form.get("contact_number") ?? "").trim();
-    const invitedRole = String(form.get("role") ?? "staff");
+    const invitedRole = String(form.get("role") ?? "delivery");
 
     if (fullName.length < 2 || fullName.length > 120) {
       setError("Enter a full name between 2 and 120 characters.");
@@ -2200,8 +2200,8 @@ export function AdminDashboard({
       return;
     }
 
-    if (invitedRole !== "staff" && invitedRole !== "delivery") {
-      setError("Choose a staff or delivery account.");
+    if (invitedRole !== "delivery") {
+      setError("Only delivery personnel accounts can be invited here.");
       return;
     }
 
@@ -2245,14 +2245,14 @@ export function AdminDashboard({
 
   const renderUsers = () => (
     <div className="space-y-5">
-      <SectionHeading title="User accounts" description="Invite staff and delivery personnel and manage account access." />
+      <SectionHeading title="User accounts" description="Invite delivery personnel and manage customer and delivery account access." />
 
       <form
         onSubmit={inviteUser}
         className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <div className="sm:col-span-2 lg:col-span-4">
-          <h3 className="font-semibold">Invite a staff or delivery account</h3>
+          <h3 className="font-semibold">Invite delivery personnel</h3>
           <p className="mt-1 text-xs text-muted-foreground">
             Supabase sends an email invitation. The recipient sets their own password.
           </p>
@@ -2293,8 +2293,7 @@ export function AdminDashboard({
         </label>
         <label className="space-y-1.5">
           <span className="text-sm font-medium">Account role</span>
-          <select className={fieldClass} name="role" defaultValue="staff">
-            <option value="staff">Staff</option>
+          <select className={fieldClass} name="role" value="delivery" disabled>
             <option value="delivery">Delivery personnel</option>
           </select>
         </label>
@@ -2324,7 +2323,6 @@ export function AdminDashboard({
                   disabled={profile.id === userId}
                 >
                   <option value="customer">Customer</option>
-                  <option value="staff">Staff</option>
                   <option value="delivery">Delivery</option>
                   <option value="admin">Administrator</option>
                 </select>
@@ -2547,7 +2545,7 @@ export function AdminDashboard({
             <section className="space-y-4 rounded-xl border border-border bg-card p-4">
               <SectionHeading
                 title="Payment collections and refunds"
-                description="Receipts and refunds manually entered by staff during the selected period, separate from order value."
+                description="Receipts and refunds manually entered by the Administrator during the selected period, separate from order value."
               />
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {[
