@@ -47,6 +47,12 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
 
+## Product categories and catalog
+
+Products can optionally belong to a product category. Active categories are available as customer catalog filters; administrators and staff can add, rename, and deactivate categories. Deactivation hides a category from customer filters but preserves its association with existing products and order records. Existing products remain uncategorized until an administrator or staff member assigns a category.
+
+Product creation records the selected category and initial stock together. Editing product details can change the category and add stock in the same transaction. Category names are unique regardless of letter case.
+
 ## Product images and stock management
 
 Products may have an optional JPG, PNG, WEBP, or AVIF image (up to 5 MB). Images are stored in the public `product-images` Supabase Storage bucket; only active administrator and staff accounts can upload or remove them. Product creation records the starting stock in the same database transaction as the product, including a stock-in audit entry when the starting quantity is greater than zero. Editing an existing product also allows staff to enter an additional stock quantity; the product update and stock-in transaction are committed atomically.

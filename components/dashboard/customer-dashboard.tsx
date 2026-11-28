@@ -9,6 +9,7 @@ import type {
   CustomerOrder,
   Delivery,
   OrderDetail,
+  ProductCategory,
   ProductWithStock,
 } from "./types";
 import {
@@ -30,6 +31,8 @@ export function CustomerDashboard({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [products, setProducts] = useState<ProductWithStock[]>([]);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState("all");
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
@@ -46,19 +49,23 @@ export function CustomerDashboard({
     setLoading(true);
     setError(null);
 
-    const [productResult, inventoryResult, customerResult] = await Promise.all([
+    const [productResult, categoryResult, inventoryResult, customerResult] = await Promise.all([
       supabase.from("products").select("*").eq("status", true).order("product_name"),
+      supabase.from("product_categories").select("*").order("category_name"),
       supabase.from("inventory").select("product_id,current_stock,last_updated"),
       supabase.from("customers").select("*").eq("user_id", userId).maybeSingle(),
     ]);
 
     const firstError =
-      productResult.error ?? inventoryResult.error ?? customerResult.error;
+      productResult.error ?? categoryResult.error ?? inventoryResult.error ?? customerResult.error;
     if (firstError) {
       setError(firstError.message);
       setLoading(false);
       return;
     }
+
+    const categoryRows = categoryResult.data ?? [];
+    setCategories(categoryRows);
 
     const inventoryByProduct = new Map(
       (inventoryResult.data ?? []).map((item) => [
@@ -128,9 +135,15 @@ export function CustomerDashboard({
     void loadData();
   }, [loadData]);
 
-  const filteredProducts = products.filter((product) =>
-    product.product_name.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const filteredProducts = products.filter((product) => {
+    const query = search.trim().toLowerCase();
+    const matchesSearch =
+      product.product_name.toLowerCase().includes(query) ||
+      product.description.toLowerCase().includes(query);
+    const matchesCategory =
+      selectedCategoryId === "all" || product.category_id === selectedCategoryId;
+    return matchesSearch && matchesCategory;
+  });
 
   const cartItems = Object.entries(cart)
     .map(([productId, quantity]) => ({
@@ -221,16 +234,33 @@ export function CustomerDashboard({
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <section className="min-w-0 space-y-4">
           <SectionHeading title="Products" description="Available products from Hawaiian-Philippine Company." />
-          <label className="block">
-            <span className="sr-only">Search products</span>
-            <input
-              className={fieldClass}
-              type="search"
-              placeholder="Search products"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
+            <label className="block min-w-0">
+              <span className="sr-only">Search products</span>
+              <input
+                className={fieldClass}
+                type="search"
+                placeholder="Search products"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <label className="block min-w-0">
+              <span className="sr-only">Filter by category</span>
+              <select
+                className={fieldClass}
+                value={selectedCategoryId}
+                onChange={(event) => setSelectedCategoryId(event.target.value)}
+              >
+                <option value="all">All categories</option>
+                {categories.filter((category) => category.is_active).map((category) => (
+                  <option key={category.category_id} value={category.category_id}>
+                    {category.category_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           {loading ? (
             <EmptyState>Loading products...</EmptyState>
@@ -252,6 +282,9 @@ export function CustomerDashboard({
                         alt={product.product_name}
                         className="mb-3 h-40 w-full"
                       />
+                      <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        {categories.find((category) => category.category_id === product.category_id)?.category_name ?? "Uncategorized"}
+                      </p>
                       <h3 className="break-words font-semibold">{product.product_name}</h3>
                       {product.description ? (
                         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">

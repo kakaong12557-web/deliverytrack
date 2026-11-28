@@ -327,8 +327,33 @@ export type Database = {
           },
         ]
       }
+      product_categories: {
+        Row: {
+          category_id: string
+          category_name: string
+          created_at: string
+          is_active: boolean
+          updated_at: string
+        }
+        Insert: {
+          category_id?: string
+          category_name: string
+          created_at?: string
+          is_active?: boolean
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          category_name?: string
+          created_at?: string
+          is_active?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
       products: {
         Row: {
+          category_id: string | null
           created_at: string
           description: string
           image_path: string | null
@@ -340,6 +365,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          category_id?: string | null
           created_at?: string
           description?: string
           image_path?: string | null
@@ -351,6 +377,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          category_id?: string | null
           created_at?: string
           description?: string
           image_path?: string | null
@@ -361,7 +388,15 @@ export type Database = {
           unit_price?: number
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "product_categories"
+            referencedColumns: ["category_id"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -463,6 +498,18 @@ export type Database = {
         }
         Returns: string
       }
+      create_product_with_stock_and_category: {
+        Args: {
+          p_category_id: string
+          p_description: string
+          p_image_path: string
+          p_initial_stock: number
+          p_product_name: string
+          p_reorder_level: number
+          p_unit_price: number
+        }
+        Returns: string
+      }
       record_stock_transaction: {
         Args: {
           p_product_id: string
@@ -499,6 +546,18 @@ export type Database = {
       update_product_and_add_stock: {
         Args: {
           p_additional_stock?: number
+          p_description: string
+          p_product_id: string
+          p_product_name: string
+          p_reorder_level: number
+          p_unit_price: number
+        }
+        Returns: undefined
+      }
+      update_product_and_add_stock_with_category: {
+        Args: {
+          p_additional_stock: number
+          p_category_id: string
           p_description: string
           p_product_id: string
           p_product_name: string

@@ -2,6 +2,7 @@ import type { Tables } from "@/lib/database.types";
 
 export type AppRole = "customer" | "admin" | "staff" | "delivery";
 export type Product = Tables<"products">;
+export type ProductCategory = Tables<"product_categories">;
 export type Inventory = Tables<"inventory">;
 export type Customer = Tables<"customers">;
 export type Profile = Tables<"profiles">;

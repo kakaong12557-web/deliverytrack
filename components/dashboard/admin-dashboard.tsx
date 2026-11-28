@@ -17,6 +17,7 @@ import type {
   Delivery,
   OrderDetail,
   ProductWithStock,
+  ProductCategory,
   Profile,
   StockTransaction,
   DeliveryStatusHistory,
@@ -71,6 +72,8 @@ export function AdminDashboard({
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [products, setProducts] = useState<ProductWithStock[]>([]);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
@@ -90,6 +93,7 @@ export function AdminDashboard({
 
     const [
       productResult,
+      categoryResult,
       inventoryResult,
       customerResult,
       orderResult,
@@ -101,6 +105,7 @@ export function AdminDashboard({
       locationResult,
     ] = await Promise.all([
       supabase.from("products").select("*").order("product_name").limit(200),
+      supabase.from("product_categories").select("*").order("category_name").limit(200),
       supabase.from("inventory").select("*").limit(500),
       supabase.from("customers").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("customer_orders").select("*").order("order_date", { ascending: false }).limit(200),
@@ -114,6 +119,7 @@ export function AdminDashboard({
 
     const firstError =
       productResult.error ??
+      categoryResult.error ??
       inventoryResult.error ??
       customerResult.error ??
       orderResult.error ??
@@ -144,6 +150,7 @@ export function AdminDashboard({
         last_stock_updated: stockByProduct.get(product.product_id)?.updatedAt ?? null,
       })),
     );
+    setCategories(categoryResult.data ?? []);
     setCustomers(customerResult.data ?? []);
     setOrders(orderResult.data ?? []);
     setOrderDetails(detailResult.data ?? []);
@@ -175,6 +182,107 @@ export function AdminDashboard({
     (item) => item.id !== "users" || role === "admin",
   );
 
+  const addCategory = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const categoryName = String(form.get("category_name") ?? "").trim();
+
+    if (categoryName.length < 1 || categoryName.length > 80) {
+      setError("Category name must contain between 1 and 80 characters.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const { error: insertError } = await supabase
+      .from("product_categories")
+      .insert({ category_name: categoryName });
+
+    if (insertError) {
+      setError(
+        insertError.code === "23505"
+          ? "A category with that name already exists."
+          : insertError.message,
+      );
+    } else {
+      formElement.reset();
+      setNotice("Product category added.");
+      await loadData();
+    }
+
+    setSaving(false);
+  };
+
+  const updateCategory = async (
+    event: React.FormEvent<HTMLFormElement>,
+    categoryId: string,
+  ) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const categoryName = String(form.get("category_name") ?? "").trim();
+
+    if (categoryName.length < 1 || categoryName.length > 80) {
+      setError("Category name must contain between 1 and 80 characters.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const { error: updateError } = await supabase
+      .from("product_categories")
+      .update({
+        category_name: categoryName,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("category_id", categoryId);
+
+    if (updateError) {
+      setError(
+        updateError.code === "23505"
+          ? "A category with that name already exists."
+          : updateError.message,
+      );
+    } else {
+      setEditingCategoryId(null);
+      setNotice("Product category updated.");
+      await loadData();
+    }
+
+    setSaving(false);
+  };
+
+  const toggleCategory = async (category: ProductCategory) => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const { error: updateError } = await supabase
+      .from("product_categories")
+      .update({
+        is_active: !category.is_active,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("category_id", category.category_id);
+
+    if (updateError) {
+      setError(updateError.message);
+    } else {
+      setNotice(
+        category.is_active
+          ? "Category deactivated. Existing products and order records were preserved."
+          : "Category activated.",
+      );
+      await loadData();
+    }
+
+    setSaving(false);
+  };
+
   const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -188,6 +296,7 @@ export function AdminDashboard({
     const unitPrice = Number(form.get("unit_price"));
     const reorderLevel = Number(form.get("reorder_level"));
     const initialStock = Number(form.get("initial_stock"));
+    const selectedCategoryId = String(form.get("category_id") ?? "") || null;
     const selectedImage = form.get("image");
     const imageFile =
       selectedImage instanceof File && selectedImage.size > 0
@@ -216,19 +325,29 @@ export function AdminDashboard({
       return;
     }
 
+    if (
+      selectedCategoryId &&
+      !categories.some((category) => category.category_id === selectedCategoryId && category.is_active)
+    ) {
+      setError("Choose an active product category.");
+      setSaving(false);
+      return;
+    }
+
     let uploadedImagePath: string | null = null;
     try {
       if (imageFile) {
         uploadedImagePath = await uploadProductImage(supabase, imageFile);
       }
 
-      const { error: createError } = await supabase.rpc("create_product_with_stock", {
+      const { error: createError } = await supabase.rpc("create_product_with_stock_and_category", {
         p_product_name: name,
         p_description: description,
         p_unit_price: unitPrice,
         p_reorder_level: reorderLevel,
         p_initial_stock: initialStock,
-        p_image_path: uploadedImagePath ?? undefined,
+        p_image_path: uploadedImagePath,
+        p_category_id: selectedCategoryId,
       });
 
       if (createError) throw createError;
@@ -267,6 +386,7 @@ export function AdminDashboard({
     const unitPrice = Number(form.get("unit_price"));
     const reorderLevel = Number(form.get("reorder_level"));
     const additionalStock = Number(form.get("additional_stock"));
+    const selectedCategoryId = String(form.get("category_id") ?? "") || null;
 
     if (
       !productName ||
@@ -282,17 +402,26 @@ export function AdminDashboard({
       return;
     }
 
+    if (
+      selectedCategoryId &&
+      !categories.some((category) => category.category_id === selectedCategoryId)
+    ) {
+      setError("Choose an existing product category.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
 
-    const { error: updateError } = await supabase.rpc("update_product_and_add_stock", {
+    const { error: updateError } = await supabase.rpc("update_product_and_add_stock_with_category", {
       p_product_id: productId,
       p_product_name: productName,
       p_description: description,
       p_unit_price: unitPrice,
       p_reorder_level: reorderLevel,
       p_additional_stock: additionalStock,
+      p_category_id: selectedCategoryId,
     });
 
     if (updateError) {
@@ -512,6 +641,98 @@ export function AdminDashboard({
   const renderProducts = () => (
     <div className="space-y-5">
       <SectionHeading title="Products" description="Add and maintain the company product catalog." />
+
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div>
+          <h3 className="font-semibold">Product categories</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Add, rename, or deactivate categories. Deactivated categories stay linked to existing products and orders.
+          </p>
+        </div>
+        <form onSubmit={addCategory} className="flex flex-col gap-2 sm:flex-row">
+          <label className="min-w-0 flex-1 space-y-1">
+            <span className="text-sm font-medium">New category name</span>
+            <input
+              className={fieldClass}
+              name="category_name"
+              maxLength={80}
+              required
+              placeholder="e.g. Beverages"
+            />
+          </label>
+          <button className={buttonClass + " sm:self-end"} type="submit" disabled={saving}>
+            Add category
+          </button>
+        </form>
+
+        {categories.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No categories yet. Products can remain uncategorized.</p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {categories.map((category) =>
+              editingCategoryId === category.category_id ? (
+                <form
+                  key={category.category_id}
+                  onSubmit={(event) => void updateCategory(event, category.category_id)}
+                  className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3"
+                >
+                  <label className="space-y-1">
+                    <span className="text-xs font-medium">Category name</span>
+                    <input
+                      className={fieldClass}
+                      name="category_name"
+                      maxLength={80}
+                      required
+                      defaultValue={category.category_name}
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button className={buttonClass} type="submit" disabled={saving}>Save</button>
+                    <button
+                      className={secondaryButtonClass}
+                      type="button"
+                      onClick={() => setEditingCategoryId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div
+                  key={category.category_id}
+                  className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium">{category.category_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {category.is_active ? "Active" : "Inactive"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      className={secondaryButtonClass}
+                      disabled={saving}
+                      onClick={() => setEditingCategoryId(category.category_id)}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className={secondaryButtonClass}
+                      disabled={saving}
+                      onClick={() => void toggleCategory(category)}
+                    >
+                      {category.is_active ? "Deactivate" : "Activate"}
+                    </button>
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+      </section>
+
       <form onSubmit={saveProduct} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="space-y-1.5">
           <span className="text-sm font-medium">Product name</span>
@@ -534,6 +755,17 @@ export function AdminDashboard({
           <input className={fieldClass} name="description" maxLength={1000} placeholder="Optional" />
         </label>
         <label className="space-y-1.5">
+          <span className="text-sm font-medium">Category</span>
+          <select className={fieldClass} name="category_id" defaultValue="">
+            <option value="">Uncategorized</option>
+            {categories.filter((category) => category.is_active).map((category) => (
+              <option key={category.category_id} value={category.category_id}>
+                {category.category_name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1.5">
           <span className="text-sm font-medium">Product image (optional)</span>
           <input className={fieldClass} name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
           <span className="text-xs text-muted-foreground">JPG, PNG, WEBP, or AVIF · Max 5 MB</span>
@@ -549,10 +781,11 @@ export function AdminDashboard({
         <EmptyState>No products have been added.</EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[620px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
             <thead className="bg-muted/70 text-muted-foreground">
               <tr>
                 <th className="px-4 py-3 font-medium">Product</th>
+                <th className="px-4 py-3 font-medium">Category</th>
                 <th className="px-4 py-3 font-medium">Price</th>
                 <th className="px-4 py-3 font-medium">Stock</th>
                 <th className="px-4 py-3 font-medium">Status</th>
@@ -563,7 +796,7 @@ export function AdminDashboard({
               {products.map((product) =>
                 editingProductId === product.product_id ? (
                   <tr key={product.product_id} className="border-t border-border">
-                    <td colSpan={5} className="p-3 sm:p-4">
+                    <td colSpan={6} className="p-3 sm:p-4">
                       <form
                         onSubmit={(event) => void updateProduct(event, product.product_id)}
                         className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -583,6 +816,21 @@ export function AdminDashboard({
                         <label className="space-y-1.5">
                           <span className="text-sm font-medium">Description</span>
                           <input className={fieldClass} name="description" maxLength={1000} defaultValue={product.description} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Category</span>
+                          <select
+                            className={fieldClass}
+                            name="category_id"
+                            defaultValue={product.category_id ?? ""}
+                          >
+                            <option value="">Uncategorized</option>
+                            {categories.map((category) => (
+                              <option key={category.category_id} value={category.category_id}>
+                                {category.category_name}{category.is_active ? "" : " (inactive)"}
+                              </option>
+                            ))}
+                          </select>
                         </label>
                         <div className="space-y-2">
                           <p className="text-sm text-muted-foreground">
@@ -630,6 +878,9 @@ export function AdminDashboard({
                           <p className="text-xs text-muted-foreground">Reorder at {product.reorder_level}</p>
                         </div>
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {categories.find((category) => category.category_id === product.category_id)?.category_name ?? "Uncategorized"}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{formatCurrency(product.unit_price)}</td>
                     <td className="px-4 py-3 tabular-nums">{product.current_stock}</td>
