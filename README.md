@@ -47,6 +47,12 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
 
+## Inventory movement and payment records
+
+Inventory changes are recorded in the stock movement ledger. Customer order placement reserves stock through the order-detail insert trigger, and eligible cancelled orders create a restock movement. Stock changes are applied under a row lock so stock-out operations cannot reduce inventory below zero. The inventory screen displays reorder status and loads movement history in pages.
+
+Active administrators and staff can record manual payment receipts, including partial payments, for an order. Cancelled orders can have manually recorded refunds. Payment and refund entries are append-only; the original receipt remains in the ledger, and refunds cannot exceed the amount previously received. Customers can view payment entries for their own orders. The ledger does not charge cards or connect to an online payment gateway.
+
 ## Customer profile and order tracking
 
 Customers can update their own name, contact number, and default delivery address. The sign-in email is read-only in the profile form and password reset uses the existing Supabase Auth recovery flow. My Orders shows status filters and opens an order detail view with recorded line items, delivery history, and the latest saved GPS location when one exists. Customer GPS visibility is scoped to deliveries belonging to the signed-in customer's own orders; the saved point is not live vehicle tracking.
