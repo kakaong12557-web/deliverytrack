@@ -17,6 +17,7 @@ import type {
   DeliveryStatusHistory,
   DeliveryLocationRecord,
   OrderPayment,
+  DeliveryProof,
 } from "./types";
 import {
   EmptyState,
