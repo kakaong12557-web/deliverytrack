@@ -421,7 +421,7 @@ export function AdminDashboard({
       p_unit_price: unitPrice,
       p_reorder_level: reorderLevel,
       p_additional_stock: additionalStock,
-      p_category_id: selectedCategoryId,
+      p_category_id: selectedCategoryId ?? undefined,
     });
 
     if (updateError) {
