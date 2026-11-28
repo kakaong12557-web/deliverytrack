@@ -1036,81 +1036,156 @@ export function AdminDashboard({
   const customerForOrder = (order: CustomerOrder) =>
     customers.find((customer) => customer.customer_id === order.customer_id);
 
-  const renderOverview = () => (
-    <div className="space-y-6">
-      <SectionHeading
-        title="Overview"
-        description={
-          reportData
-            ? `Order and inventory snapshot · ${reportData.period.start_date} to ${reportData.period.end_date}`
-            : "Current sales, inventory, orders, and delivery activity."
-        }
-      />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            label: "Delivered order value",
-            value: formatCurrency(reportData?.orders.delivered_order_value ?? deliveredSales),
-          },
-          { label: "Orders in period", value: String(reportData?.orders.total_count ?? orders.length) },
-          { label: "Customers", value: String(reportData?.customers ?? customers.length) },
-          {
-            label: "Low-stock products",
-            value: String(reportData?.inventory.low_stock_count ?? lowStockProducts.length),
-          },
-        ].map((item) => (
-          <article key={item.label} className="rounded-xl border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">{item.label}</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{item.value}</p>
-          </article>
-        ))}
-      </div>
+  const renderOverview = () => {
+    const salesByWeek = [0, 0, 0, 0];
+    (reportData?.daily_order_values ?? []).forEach((item) => {
+      const day = new Date(`${item.date}T12:00:00`).getDate();
+      const weekIndex = Math.min(3, Math.floor((day - 1) / 7));
+      salesByWeek[weekIndex] += item.order_value;
+    });
+    const maxWeeklySales = Math.max(...salesByWeek, 1);
+    const recentOrders = orders.slice(0, 3);
+    const totalSales = reportData?.orders.delivered_order_value ?? deliveredSales;
+    const totalOrders = reportData?.orders.total_count ?? orders.length;
+    const totalCustomers = reportData?.customers ?? customers.length;
+    const totalProducts = activeProducts.length;
+    const stockAttention = [...lowStockProducts]
+      .sort((a, b) => a.current_stock - b.current_stock)
+      .slice(0, 3);
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="space-y-3">
-          <SectionHeading title="Recent orders" />
-          {orders.slice(0, 5).length === 0 ? (
-            <EmptyState>No orders have been placed.</EmptyState>
-          ) : (
-            <div className="space-y-2">
-              {orders.slice(0, 5).map((order) => (
-                <div key={order.order_id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
-                      #{order.order_no} · {customerForOrder(order)?.customer_name ?? "Customer"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{formatDate(order.order_date)}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <StatusBadge status={order.order_status} />
-                    <span className="text-sm font-medium">{formatCurrency(order.total_amount)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#382515] sm:text-[28px]">Operations overview</h1>
+            <p className="mt-1 text-sm text-[#8a7865]">Hawaiian-Philippine Company <span className="px-1.5">•</span> Talisay City, Negros Occidental</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setSection("reports")} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#e8d7c2] bg-white px-4 text-sm font-medium text-[#5f4934] hover:bg-[#fbf6ef]">
+              {reportStartDate} – {reportEndDate} <span className="ml-2 text-[#9b7955]">⌄</span>
+            </button>
+            <button type="button" onClick={() => setSection("orders")} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#8a572b] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#754720]">
+              Create order
+            </button>
+          </div>
+        </div>
 
-        <section className="space-y-3">
-          <SectionHeading title="Low stock" />
-          {lowStockProducts.length === 0 ? (
-            <EmptyState>No products are currently at or below their reorder level.</EmptyState>
-          ) : (
-            <div className="space-y-2">
-              {lowStockProducts.slice(0, 6).map((product) => (
-                <div key={product.product_id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-                  <span className="min-w-0 truncate text-sm font-medium">{product.product_name}</span>
-                  <span className="shrink-0 text-sm text-muted-foreground">
-                    {product.current_stock} in stock
-                  </span>
-                </div>
-              ))}
+        {error ? <Notice message={error} /> : null}
+        {notice ? <Notice message={notice} tone="success" /> : null}
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { label: "Total sales", value: formatCurrency(totalSales), note: "Recorded delivered sales" },
+            { label: "Total orders", value: String(totalOrders), note: `${orders.filter((order) => ["pending", "confirmed", "processing"].includes(order.order_status)).length} awaiting processing` },
+            { label: "Total customers", value: String(totalCustomers), note: "Registered customers" },
+            { label: "Total products", value: String(totalProducts), note: `${activeProducts.length} active SKUs` },
+          ].map((item) => (
+            <article key={item.label} className="rounded-xl border border-[#ead9c5] bg-white p-4 shadow-[0_1px_2px_rgba(70,45,20,0.03)]">
+              <p className="text-sm text-[#8a7865]">{item.label}</p>
+              <p className="mt-2 text-[25px] font-semibold leading-tight tracking-tight text-[#382515] tabular-nums">{item.value}</p>
+              <p className="mt-2 text-xs text-[#a06a37]">{item.note}</p>
+            </article>
+          ))}
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-[1.65fr_1fr]">
+          <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#382515]">Recorded sales</h2>
+                <p className="mt-1 text-xs text-[#8a7865]">{reportData ? `${reportData.period.start_date} – ${reportData.period.end_date} · Sales in PHP` : "Selected reporting period · Sales in PHP"}</p>
+              </div>
+              <p className="text-lg font-semibold text-[#9a622e] tabular-nums">{formatCurrency(totalSales)}</p>
             </div>
-          )}
+            <div className="mt-5 grid grid-cols-[36px_1fr] gap-2">
+              <div className="flex h-40 flex-col justify-between pb-6 text-[10px] text-[#8a7865]">
+                <span>{formatCurrency(maxWeeklySales)}</span><span>{formatCurrency(maxWeeklySales / 2)}</span><span>₱0</span>
+              </div>
+              <div className="relative">
+                <div className="absolute inset-x-0 top-0 border-t border-[#f0e5d8]" />
+                <div className="absolute inset-x-0 top-1/2 border-t border-[#f0e5d8]" />
+                <div className="absolute inset-x-0 bottom-6 border-t border-[#ead9c5]" />
+                <div className="relative grid h-40 grid-cols-4 items-end gap-3 px-2 sm:gap-7 sm:px-5">
+                  {salesByWeek.map((amount, index) => (
+                    <div key={index} className="flex h-full min-w-0 flex-col items-center justify-end">
+                      <span className="mb-1 max-w-full truncate text-[9px] text-[#80664d] sm:text-[10px]">{formatCurrency(amount)}</span>
+                      <div className={"w-full max-w-[58px] rounded-t-sm " + (index === 3 ? "bg-[#8a572b]" : "bg-[#dfbd91]")} style={{ height: `${Math.max(4, (amount / maxWeeklySales) * 105)}px` }} />
+                      <span className="mt-2 whitespace-nowrap text-[9px] text-[#8a7865] sm:text-[10px]">Week {index + 1}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {!reportData?.daily_order_values?.length ? <p className="mt-2 text-xs text-[#9a8876]">No sales recorded for this reporting period yet.</p> : null}
+          </section>
+
+          <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#382515]">Stock attention</h2>
+                <p className="mt-1 text-xs text-[#8a7865]">{lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} need replenishment</p>
+              </div>
+              <button type="button" onClick={() => setSection("inventory")} className="shrink-0 text-xs font-semibold text-[#955b29] hover:underline">View inventory →</button>
+            </div>
+            {stockAttention.length ? (
+              <div className="mt-3 divide-y divide-[#f0e5d8]">
+                {stockAttention.map((product) => {
+                  const out = product.current_stock === 0;
+                  return (
+                    <div key={product.product_id} className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[#493421]">{product.product_name}</p>
+                        <p className="mt-1 text-xs text-[#8a7865]">{product.current_stock} units remaining</p>
+                      </div>
+                      <span className={"shrink-0 rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (out ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800")}>{out ? "Out of stock" : "Low stock"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <div className="py-8 text-center text-sm text-[#8a7865]">All active products are above their reorder levels.</div>}
+          </section>
+        </div>
+
+        <section className="overflow-hidden rounded-xl border border-[#ead9c5] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
+            <h2 className="text-base font-semibold text-[#382515]">Recent transactions</h2>
+            <button type="button" onClick={() => setSection("orders")} className="text-xs font-semibold text-[#955b29] hover:underline">View all transactions →</button>
+          </div>
+          {recentOrders.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse text-left text-xs">
+                <thead className="bg-[#fbf7f1] text-[#806d59]">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Transaction ID</th><th className="px-4 py-3 font-medium">Customer</th><th className="px-4 py-3 font-medium">Date</th><th className="px-4 py-3 font-medium">Amount</th><th className="px-4 py-3 font-medium">Payment status</th><th className="px-4 py-3 font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f0e5d8]">
+                  {recentOrders.map((order) => {
+                    const payment = payments.find((item) => item.order_id === order.order_id && item.entry_type === "payment");
+                    const paid = Boolean(payment);
+                    return (
+                      <tr key={order.order_id} className="text-[#594632]">
+                        <td className="whitespace-nowrap px-5 py-4 font-medium text-[#382515]">#{order.order_no}</td>
+                        <td className="px-4 py-4">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
+                        <td className="whitespace-nowrap px-4 py-4">{formatDate(order.order_date)}</td>
+                        <td className="whitespace-nowrap px-4 py-4 tabular-nums">{formatCurrency(order.total_amount)}</td>
+                        <td className="px-4 py-4"><span className={"rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (paid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800")}>{paid ? "Recorded" : "Unpaid"}</span></td>
+                        <td className="px-4 py-4"><button type="button" onClick={() => setSection("orders")} className="font-semibold text-[#955b29] hover:underline">View details →</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="px-5 pb-5"><EmptyState>No transactions have been recorded yet.</EmptyState></div>}
+          <div className="flex flex-wrap justify-between gap-2 border-t border-[#f0e5d8] px-5 py-3 text-[10px] text-[#8a7865]">
+            <span>{totalStockUnits.toLocaleString()} units on hand · {deliveries.filter((item) => !["delivered", "failed", "cancelled"].includes(item.delivery_status)).length} active deliveries</span>
+            <span>Live system data · Philippine Standard Time (UTC+8)</span>
+          </div>
         </section>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderProducts = () => (
     <div className="space-y-5">
