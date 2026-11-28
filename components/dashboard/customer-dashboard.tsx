@@ -839,7 +839,7 @@ export function CustomerDashboard({
               <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              No online payment is collected. Payment is arranged and recorded by staff.
+              No online payment is collected. Payment is arranged and recorded by the Administrator.
             </p>
             {unavailableCartItems.length > 0 ? (
               <p className="text-xs text-destructive">
@@ -1022,7 +1022,7 @@ export function CustomerDashboard({
             <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            No online payment is required. A staff member will confirm product availability and your delivery schedule.
+            No online payment is required. The Administrator will confirm product availability and your delivery schedule.
           </p>
           <button
             type="submit"
@@ -1214,7 +1214,7 @@ export function CustomerDashboard({
           <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <SectionHeading
               title="Delivery progress"
-              description="Updates below come from delivery records saved by staff or the assigned driver."
+              description="Updates below come from delivery records saved by the Administrator or assigned driver."
             />
             {timelineEvents.length === 0 ? (
               <EmptyState>No delivery updates have been recorded yet.</EmptyState>
@@ -1317,7 +1317,7 @@ export function CustomerDashboard({
               </dl>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Delivery information will appear when staff creates a delivery record for this order.
+                Delivery information will appear when the Administrator creates a delivery record for this order.
               </p>
             )}
             {selectedDelivery?.remarks ? (
@@ -1432,7 +1432,7 @@ export function CustomerDashboard({
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Only receipts entered by company staff are included. Online payment processing is not available.
+            Only receipts entered by the Administrator are included. Online payment processing is not available.
           </p>
         </section>
 
@@ -1625,7 +1625,7 @@ export function CustomerDashboard({
                 : `Order reference ${confirmationFallback ?? ""}`}
             </p>
             <p className="text-sm text-muted-foreground">
-              Your cart has been cleared. A staff member will confirm product availability and your requested delivery schedule. Payment is arranged and recorded by staff.
+              Your cart has been cleared. The Administrator will confirm product availability and your requested delivery schedule. Payment is arranged and recorded by the Administrator.
             </p>
             <div className="flex flex-col justify-center gap-2 pt-2 sm:flex-row">
               <button
