@@ -7,6 +7,21 @@ const allowedOrigins = new Set([
   "http://localhost:3000",
 ]);
 
+function isAllowedOrigin(origin: string | null): boolean {
+  if (!origin) return true;
+  if (allowedOrigins.has(origin)) return true;
+
+  // Vercel creates a new hostname for each deployment. Restrict wildcard support
+  // to HTTPS deployments whose hostname begins with this exact project slug.
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === "https:" &&
+      /^deliverytrack-[a-z0-9-]+\\.vercel\\.app$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function headers(origin: string | null): HeadersInit {
   const result: Record<string, string> = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -14,7 +29,9 @@ function headers(origin: string | null): HeadersInit {
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
-  if (origin && allowedOrigins.has(origin)) result["Access-Control-Allow-Origin"] = origin;
+  if (origin && isAllowedOrigin(origin)) {
+    result["Access-Control-Allow-Origin"] = origin;
+  }
   return result;
 }
 
@@ -28,7 +45,7 @@ function respond(body: Record<string, unknown>, status: number, origin: string |
 Deno.serve(async (request: Request) => {
   const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") {
-    if (origin && !allowedOrigins.has(origin)) return respond({ error: "Origin not allowed." }, 403, null);
+    if (!isAllowedOrigin(origin)) return respond({ error: "Origin not allowed." }, 403, null);
     return new Response("ok", { headers: headers(origin) });
   }
   if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405, origin);
