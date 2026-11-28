@@ -14,6 +14,74 @@ export type Database = {
   }
   public: {
     Tables: {
+      customer_cart_items: {
+        Row: {
+          cart_id: string
+          cart_item_id: string
+          created_at: string
+          product_id: string
+          quantity: number
+          updated_at: string
+        }
+        Insert: {
+          cart_id: string
+          cart_item_id?: string
+          created_at?: string
+          product_id: string
+          quantity: number
+          updated_at?: string
+        }
+        Update: {
+          cart_id?: string
+          cart_item_id?: string
+          created_at?: string
+          product_id?: string
+          quantity?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_cart_items_cart_id_fkey"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "customer_carts"
+            referencedColumns: ["cart_id"]
+          },
+          {
+            foreignKeyName: "customer_cart_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["product_id"]
+          },
+        ]
+      }
+      customer_carts: {
+        Row: {
+          cart_id: string
+          created_at: string
+          customer_id: string
+        }
+        Insert: {
+          cart_id?: string
+          created_at?: string
+          customer_id: string
+        }
+        Update: {
+          cart_id?: string
+          created_at?: string
+          customer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_carts_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: true
+            referencedRelation: "customers"
+            referencedColumns: ["customer_id"]
+          },
+        ]
+      }
       customer_orders: {
         Row: {
           created_at: string
@@ -483,8 +551,26 @@ export type Database = {
         }
         Returns: undefined
       }
+      checkout_customer_cart: {
+        Args: {
+          p_address_line: string
+          p_city: string
+          p_confirmed?: boolean
+          p_contact_number: string
+          p_delivery_notes?: string
+          p_province: string
+          p_recipient_name: string
+          p_requested_delivery_date: string
+        }
+        Returns: string
+      }
       create_customer_order: {
-        Args: { p_delivery_address: string; p_items: Json }
+        Args: {
+          p_delivery_address: string
+          p_delivery_date?: string
+          p_delivery_notes?: string
+          p_items: Json
+        }
         Returns: string
       }
       create_product_with_stock: {
@@ -510,6 +596,7 @@ export type Database = {
         }
         Returns: string
       }
+      get_or_create_customer_cart: { Args: never; Returns: string }
       record_stock_transaction: {
         Args: {
           p_product_id: string
@@ -517,6 +604,10 @@ export type Database = {
           p_remarks?: string
           p_transaction_type: string
         }
+        Returns: undefined
+      }
+      set_customer_cart_item: {
+        Args: { p_product_id: string; p_quantity: number }
         Returns: undefined
       }
       update_delivery_status: {

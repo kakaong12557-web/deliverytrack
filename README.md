@@ -47,6 +47,12 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
 
+## Customer cart and checkout
+
+Each signed-in customer has one persistent cart stored in Supabase. Cart line items are isolated by customer ownership policies, and cart changes are validated against active products and current stock. The saved cart remains available after page refreshes and future sign-ins.
+
+Checkout collects the recipient name, contact number, delivery address, city/municipality, province, requested delivery date, optional delivery notes, and customer confirmation. No online payment is collected. The database creates the order and delivery record, reserves stock using the current product prices and inventory, and clears the cart only when the full transaction succeeds. If stock is no longer sufficient, checkout fails without a partial order and the cart remains available for correction.
+
 ## Product categories and catalog
 
 Products can optionally belong to a product category. Active categories are available as customer catalog filters; administrators and staff can add, rename, and deactivate categories. Deactivation hides a category from customer filters but preserves its association with existing products and order records. Existing products remain uncategorized until an administrator or staff member assigns a category.
