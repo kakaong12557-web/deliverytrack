@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatDate } from "@/lib/format";
 import type {
@@ -53,6 +53,25 @@ function locationErrorMessage(error: GeolocationPositionError): string {
   }
 }
 
+function distanceBetweenLocations(
+  first: Pick<CapturedLocation, "latitude" | "longitude">,
+  second: Pick<CapturedLocation, "latitude" | "longitude">,
+): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusMeters = 6_371_000;
+  const latitudeDelta = radians(second.latitude - first.latitude);
+  const longitudeDelta = radians(second.longitude - first.longitude);
+  const firstLatitude = radians(first.latitude);
+  const secondLatitude = radians(second.latitude);
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(firstLatitude) *
+      Math.cos(secondLatitude) *
+      Math.sin(longitudeDelta / 2) ** 2;
+
+  return 2 * earthRadiusMeters * Math.asin(Math.sqrt(haversine));
+}
+
 export function DeliveryDashboard({
   userId,
   displayName,
@@ -75,6 +94,17 @@ export function DeliveryDashboard({
   >({});
   const [locationErrors, setLocationErrors] = useState<Record<string, string | undefined>>({});
   const [capturingId, setCapturingId] = useState<string | null>(null);
+  const [trackingPaused, setTrackingPaused] = useState(false);
+  const [trackingState, setTrackingState] = useState<{
+    status: "idle" | "starting" | "tracking" | "error";
+    message: string;
+  }>({
+    status: "idle",
+    message: "Automatic GPS tracking starts when your active deliveries load.",
+  });
+  const lastSavedLocationsRef = useRef<Record<string, CapturedLocation & { savedAt: number }>>({});
+  const lastLocationAttemptRef = useRef<Record<string, number>>({});
+  const pendingLocationSavesRef = useRef(new Set<string>());
   const [pendingUpdate, setPendingUpdate] = useState<PendingUpdate | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -161,6 +191,26 @@ export function DeliveryDashboard({
     void loadData();
   }, [loadData]);
 
+  const saveLocation = useCallback(async (
+    deliveryId: string,
+    location: CapturedLocation,
+  ): Promise<string | null> => {
+    const { error: saveError } = await supabase.rpc("record_delivery_location", {
+      p_delivery_id: deliveryId,
+      p_latitude: location.latitude,
+      p_longitude: location.longitude,
+      p_accuracy_m: location.accuracy ?? undefined,
+      p_captured_at: location.capturedAt,
+    });
+
+    if (saveError) return saveError.message;
+
+    const savedAt = Date.now();
+    lastSavedLocationsRef.current[deliveryId] = { ...location, savedAt };
+    lastLocationAttemptRef.current[deliveryId] = savedAt;
+    return null;
+  }, [supabase]);
+
   const captureLocation = (deliveryId: string) => {
     setLocationErrors((current) => ({ ...current, [deliveryId]: undefined }));
 
@@ -192,16 +242,28 @@ export function DeliveryDashboard({
           return;
         }
 
+        const location: CapturedLocation = {
+          latitude,
+          longitude,
+          accuracy: Number.isFinite(accuracy) ? accuracy : null,
+          capturedAt: new Date(position.timestamp).toISOString(),
+        };
         setCapturedLocations((current) => ({
           ...current,
-          [deliveryId]: {
-            latitude,
-            longitude,
-            accuracy: Number.isFinite(accuracy) ? accuracy : null,
-            capturedAt: new Date(position.timestamp).toISOString(),
-          },
+          [deliveryId]: location,
         }));
         setCapturingId(null);
+
+        void saveLocation(deliveryId, location).then((saveError) => {
+          if (saveError) {
+            setLocationErrors((current) => ({
+              ...current,
+              [deliveryId]: `Manual location was captured but could not be saved: ${saveError}`,
+            }));
+          } else {
+            setLocationErrors((current) => ({ ...current, [deliveryId]: undefined }));
+          }
+        });
       },
       (geoError) => {
         setLocationErrors((current) => ({
@@ -342,6 +404,186 @@ export function DeliveryDashboard({
   const activeDeliveries = deliveries.filter(
     (delivery) => !["delivered", "failed", "cancelled"].includes(delivery.delivery_status),
   );
+  const activeDeliveryIdsKey = activeDeliveries
+    .map((delivery) => delivery.delivery_id)
+    .sort()
+    .join("|");
+
+  useEffect(() => {
+    if (tab !== "deliveries" || loading) {
+      setTrackingState({
+        status: "idle",
+        message: tab === "history"
+          ? "GPS tracking is paused while you view delivery history."
+          : "Waiting for active delivery assignments.",
+      });
+      return;
+    }
+
+    if (trackingPaused) {
+      setTrackingState({
+        status: "idle",
+        message: "Automatic tracking is paused. Use Resume tracking to continue.",
+      });
+      return;
+    }
+
+    const deliveryIds = activeDeliveryIdsKey ? activeDeliveryIdsKey.split("|") : [];
+    if (deliveryIds.length === 0) {
+      setTrackingState({
+        status: "idle",
+        message: "No active assigned deliveries are available to track.",
+      });
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setTrackingState({
+        status: "error",
+        message: "This browser does not support GPS location tracking. Manual capture is unavailable too.",
+      });
+      return;
+    }
+
+    let watchId: number | null = null;
+    let disposed = false;
+
+    const handlePosition = (position: GeolocationPosition) => {
+      if (disposed) return;
+      const { latitude, longitude, accuracy } = position.coords;
+      if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        setTrackingState({
+          status: "error",
+          message: "The device returned invalid GPS coordinates. Automatic tracking will keep trying.",
+        });
+        return;
+      }
+
+      const location: CapturedLocation = {
+        latitude,
+        longitude,
+        accuracy: Number.isFinite(accuracy) ? accuracy : null,
+        capturedAt: new Date(position.timestamp).toISOString(),
+      };
+
+      setCapturedLocations((current) => {
+        const next = { ...current };
+        for (const deliveryId of deliveryIds) next[deliveryId] = location;
+        return next;
+      });
+      setTrackingState({
+        status: "tracking",
+        message: "GPS is active. New points are saved about once per minute or after roughly 50 m of movement.",
+      });
+
+      const now = Date.now();
+      for (const deliveryId of deliveryIds) {
+        const previous = lastSavedLocationsRef.current[deliveryId];
+        const elapsedSinceSave = previous ? now - previous.savedAt : Number.POSITIVE_INFINITY;
+        const movedMeters = previous
+          ? distanceBetweenLocations(previous, location)
+          : Number.POSITIVE_INFINITY;
+        const dueByTime = !previous || elapsedSinceSave >= 60_000;
+        const dueByMovement = Boolean(previous) && movedMeters >= 50 && elapsedSinceSave >= 15_000;
+        const lastAttempt = lastLocationAttemptRef.current[deliveryId] ?? 0;
+
+        if (
+          (!dueByTime && !dueByMovement) ||
+          now - lastAttempt < 15_000 ||
+          pendingLocationSavesRef.current.has(deliveryId)
+        ) {
+          continue;
+        }
+
+        lastLocationAttemptRef.current[deliveryId] = now;
+        pendingLocationSavesRef.current.add(deliveryId);
+        void saveLocation(deliveryId, location).then((saveError) => {
+          if (saveError) {
+            setLocationErrors((current) => ({
+              ...current,
+              [deliveryId]: `GPS is active, but this point could not be saved: ${saveError}`,
+            }));
+          } else {
+            setLocationErrors((current) => ({ ...current, [deliveryId]: undefined }));
+          }
+        }).finally(() => {
+          pendingLocationSavesRef.current.delete(deliveryId);
+        });
+      }
+    };
+
+    const handlePositionError = (geoError: GeolocationPositionError) => {
+      if (disposed) return;
+      setTrackingState({
+        status: "error",
+        message: locationErrorMessage(geoError),
+      });
+    };
+
+    const startWatching = () => {
+      if (disposed || watchId !== null) return;
+      if (document.visibilityState !== "visible") {
+        setTrackingState({
+          status: "idle",
+          message: "GPS tracking is paused while this page is not visible.",
+        });
+        return;
+      }
+
+      setTrackingState({
+        status: "starting",
+        message: "Waiting for GPS permission and the first device location...",
+      });
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          handlePosition,
+          handlePositionError,
+          {
+            enableHighAccuracy: true,
+            maximumAge: 15000,
+            timeout: 20000,
+          },
+        );
+      } catch {
+        setTrackingState({
+          status: "error",
+          message: "The browser could not start GPS tracking. Check location permission and try manual capture.",
+        });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        startWatching();
+      } else {
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+        }
+        setTrackingState({
+          status: "idle",
+          message: "GPS tracking is paused while the page is hidden. It resumes when you return.",
+        });
+      }
+    };
+
+    startWatching();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    };
+  }, [tab, loading, trackingPaused, activeDeliveryIdsKey, saveLocation]);
+
   const completedDeliveries = deliveries.filter((delivery) =>
     ["delivered", "failed", "cancelled"].includes(delivery.delivery_status),
   );
@@ -553,13 +795,48 @@ export function DeliveryDashboard({
                       </div>
 
                       <aside className="space-y-3 rounded-xl border border-border bg-background p-4">
-                        <div>
-                          <h3 className="font-semibold">Attach your location</h3>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Optional. Capture only while safely parked.
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="font-semibold">Automatic GPS tracking</h3>
+                          <span
+                            className={
+                              "rounded-full px-2.5 py-1 text-xs font-semibold " +
+                              (trackingState.status === "tracking"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : trackingState.status === "error"
+                                  ? "bg-rose-100 text-rose-800"
+                                  : trackingState.status === "starting"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-muted text-muted-foreground")
+                            }
+                          >
+                            {trackingState.status === "tracking"
+                              ? "Tracking active"
+                              : trackingState.status === "starting"
+                                ? "Starting GPS"
+                                : trackingState.status === "error"
+                                  ? "GPS unavailable"
+                                  : trackingPaused
+                                    ? "Paused"
+                                    : "Standby"}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {trackingState.message}
+                        </p>
+                        <button
+                          type="button"
+                          className={secondaryButtonClass + " w-full"}
+                          onClick={() => setTrackingPaused((paused) => !paused)}
+                        >
+                          {trackingPaused ? "Resume automatic tracking" : "Pause automatic tracking"}
+                        </button>
+
+                        <div className="border-t border-border pt-3">
+                          <h4 className="text-sm font-semibold">Manual capture backup</h4>
+                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                            Use this if automatic GPS is unavailable or you need to record a point now.
                           </p>
                         </div>
-
                         <button
                           type="button"
                           className={`${secondaryButtonClass} w-full`}
@@ -569,13 +846,13 @@ export function DeliveryDashboard({
                           {capturingId === delivery.delivery_id
                             ? "Capturing location..."
                             : location
-                              ? "Capture location again"
-                              : "Capture device location"}
+                              ? "Capture location manually"
+                              : "Capture location manually"}
                         </button>
 
                         {location ? (
                           <div className="rounded-lg border border-border bg-card p-3">
-                            <p className="font-medium text-sm">Location captured</p>
+                            <p className="font-medium text-sm">Latest device location</p>
                             <p className="mt-2 break-all font-mono text-xs">
                               {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
                             </p>
@@ -585,25 +862,12 @@ export function DeliveryDashboard({
                                 : ""}
                               {formatDate(location.capturedAt)}
                             </p>
-                            <button
-                              type="button"
-                              className="mt-2 text-xs font-medium text-primary underline underline-offset-2"
-                              onClick={() =>
-                                setCapturedLocations((current) => {
-                                  const next = { ...current };
-                                  delete next[delivery.delivery_id];
-                                  return next;
-                                })
-                              }
-                            >
-                              Remove captured location
-                            </button>
                           </div>
                         ) : (
                           <div className="rounded-lg bg-[#f3e6d3] p-3 text-sm text-[#805126]">
-                            <p className="font-medium">No location captured yet</p>
+                            <p className="font-medium">Waiting for first GPS point</p>
                             <p className="mt-1 text-xs leading-5">
-                              Your browser asks for permission first. Coordinates are saved only when you confirm a delivery update.
+                              Allow location access when your browser asks. The latest location will appear here.
                             </p>
                           </div>
                         )}
@@ -615,7 +879,7 @@ export function DeliveryDashboard({
                         ) : null}
 
                         <p className="text-xs leading-5 text-muted-foreground">
-                          GPS is optional. No live vehicle tracking or automatic background location updates.
+                          Tracking runs only while this page is open and visible. Points are saved periodically while deliveries are active; no background tracking continues after you leave this page.
                         </p>
                       </aside>
                     </div>
