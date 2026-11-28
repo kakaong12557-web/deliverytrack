@@ -407,9 +407,6 @@ export function AdminDashboard({
     return matchesType && matchesProduct && matchesSearch;
   });
   const visibleStockTransactions = filteredStockTransactions.slice(0, stockTransactionVisible);
-  const activeDeliveries = deliveries.filter(
-    (delivery) => !["delivered", "failed", "cancelled"].includes(delivery.delivery_status),
-  );
   const deliveredSales = orders
     .filter((order) => order.order_status === "delivered")
     .reduce((total, order) => total + order.total_amount, 0);

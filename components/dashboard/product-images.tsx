@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { createClient } from "@/lib/supabase/client";
 
 type BrowserSupabaseClient = ReturnType<typeof createClient>;
@@ -77,14 +78,14 @@ function ProductImageElement({
   src: string;
   alt: string;
 }) {
-  // eslint-disable-next-line @next/next/no-img-element
   return (
-    <img
+    <Image
       src={src}
       alt={alt}
-      loading="lazy"
-      decoding="async"
-      className="h-full w-full object-cover"
+      fill
+      unoptimized
+      sizes="(max-width: 640px) 96px, 160px"
+      className="object-cover"
     />
   );
 }
@@ -100,7 +101,7 @@ export function ProductImageView({
 }) {
   return (
     <div
-      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted ${className}`}
     >
       {imageUrl ? (
         <ProductImageElement src={imageUrl} alt={alt} />

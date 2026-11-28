@@ -7,7 +7,6 @@ import type {
   Customer,
   CustomerOrder,
   Delivery,
-  DeliveryLocationRecord,
   DeliveryStatusHistory,
   DeliveryProof,
 } from "./types";
@@ -67,7 +66,6 @@ export function DeliveryDashboard({
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [history, setHistory] = useState<DeliveryStatusHistory[]>([]);
-  const [locations, setLocations] = useState<DeliveryLocationRecord[]>([]);
   const [proofs, setProofs] = useState<DeliveryProof[]>([]);
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [recipientNames, setRecipientNames] = useState<Record<string, string>>({});
@@ -105,7 +103,6 @@ export function DeliveryDashboard({
       setOrders([]);
       setCustomers([]);
       setHistory([]);
-      setLocations([]);
       setProofs([]);
       setLoading(false);
       return;
@@ -113,7 +110,7 @@ export function DeliveryDashboard({
 
     const deliveryIds = deliveryRows.map((delivery) => delivery.delivery_id);
     const orderIds = deliveryRows.map((delivery) => delivery.order_id);
-    const [orderResult, historyResult, locationResult, proofResult] = await Promise.all([
+    const [orderResult, historyResult, proofResult] = await Promise.all([
       supabase.from("customer_orders").select("*").in("order_id", orderIds),
       supabase
         .from("delivery_status_history")
@@ -122,12 +119,6 @@ export function DeliveryDashboard({
         .order("created_at", { ascending: false })
         .limit(300),
       supabase
-        .from("delivery_location_records")
-        .select("*")
-        .in("delivery_id", deliveryIds)
-        .order("captured_at", { ascending: false })
-        .limit(100),
-      supabase
         .from("delivery_proofs")
         .select("*")
         .in("delivery_id", deliveryIds)
@@ -135,7 +126,7 @@ export function DeliveryDashboard({
     ]);
 
     const relatedError =
-      orderResult.error ?? historyResult.error ?? locationResult.error ?? proofResult.error;
+      orderResult.error ?? historyResult.error ?? proofResult.error;
     if (relatedError) {
       setError(relatedError.message);
       setLoading(false);
@@ -145,7 +136,6 @@ export function DeliveryDashboard({
     const orderRows = orderResult.data ?? [];
     setOrders(orderRows);
     setHistory(historyResult.data ?? []);
-    setLocations(locationResult.data ?? []);
     setProofs(proofResult.data ?? []);
 
     const customerIds = [...new Set(orderRows.map((order) => order.customer_id))];
@@ -355,9 +345,6 @@ export function DeliveryDashboard({
   const completedDeliveries = deliveries.filter((delivery) =>
     ["delivered", "failed", "cancelled"].includes(delivery.delivery_status),
   );
-  const pendingCount = activeDeliveries.filter((item) =>
-    ["assigned", "pending"].includes(item.delivery_status),
-  ).length;
   const inTransitCount = deliveries.filter((item) => item.delivery_status === "in_transit").length;
   const completedCount = completedDeliveries.filter((item) => item.delivery_status === "delivered").length;
 
