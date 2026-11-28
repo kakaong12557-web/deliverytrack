@@ -9,6 +9,7 @@ import type {
   Delivery,
   DeliveryLocationRecord,
   DeliveryStatusHistory,
+  DeliveryProof,
 } from "./types";
 import {
   EmptyState,
@@ -19,6 +20,7 @@ import {
   secondaryButtonClass,
 } from "./shared";
 import { WorkspaceShell } from "./workspace-shell";
+import { DeliveryProofPhotoLink } from "./delivery-proof-photo";
 
 type DeliveryUpdateStatus = "in_transit" | "delivered" | "failed";
 type CapturedLocation = {
@@ -66,7 +68,10 @@ export function DeliveryDashboard({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [history, setHistory] = useState<DeliveryStatusHistory[]>([]);
   const [locations, setLocations] = useState<DeliveryLocationRecord[]>([]);
+  const [proofs, setProofs] = useState<DeliveryProof[]>([]);
   const [remarks, setRemarks] = useState<Record<string, string>>({});
+  const [recipientNames, setRecipientNames] = useState<Record<string, string>>({});
+  const [proofFiles, setProofFiles] = useState<Record<string, File | undefined>>({});
   const [capturedLocations, setCapturedLocations] = useState<
     Record<string, CapturedLocation | undefined>
   >({});
@@ -101,13 +106,14 @@ export function DeliveryDashboard({
       setCustomers([]);
       setHistory([]);
       setLocations([]);
+      setProofs([]);
       setLoading(false);
       return;
     }
 
     const deliveryIds = deliveryRows.map((delivery) => delivery.delivery_id);
     const orderIds = deliveryRows.map((delivery) => delivery.order_id);
-    const [orderResult, historyResult, locationResult] = await Promise.all([
+    const [orderResult, historyResult, locationResult, proofResult] = await Promise.all([
       supabase.from("customer_orders").select("*").in("order_id", orderIds),
       supabase
         .from("delivery_status_history")
@@ -121,9 +127,15 @@ export function DeliveryDashboard({
         .in("delivery_id", deliveryIds)
         .order("captured_at", { ascending: false })
         .limit(100),
+      supabase
+        .from("delivery_proofs")
+        .select("*")
+        .in("delivery_id", deliveryIds)
+        .order("received_at", { ascending: false }),
     ]);
 
-    const relatedError = orderResult.error ?? historyResult.error ?? locationResult.error;
+    const relatedError =
+      orderResult.error ?? historyResult.error ?? locationResult.error ?? proofResult.error;
     if (relatedError) {
       setError(relatedError.message);
       setLoading(false);
@@ -134,6 +146,7 @@ export function DeliveryDashboard({
     setOrders(orderRows);
     setHistory(historyResult.data ?? []);
     setLocations(locationResult.data ?? []);
+    setProofs(proofResult.data ?? []);
 
     const customerIds = [...new Set(orderRows.map((order) => order.customer_id))];
     if (customerIds.length > 0) {
@@ -220,33 +233,99 @@ export function DeliveryDashboard({
 
     const { delivery, status } = pendingUpdate;
     const location = capturedLocations[delivery.delivery_id];
+    const note = remarks[delivery.delivery_id]?.trim() ?? "";
+    const recipientName = recipientNames[delivery.delivery_id]?.trim() ?? "";
+    const photo = proofFiles[delivery.delivery_id];
+
+    if (status === "delivered" && recipientName.length < 2) {
+      setError("Enter the recipient's name before completing the delivery.");
+      return;
+    }
+    if (status === "failed" && note.length < 5) {
+      setError("Enter a clear reason of at least 5 characters for the failed delivery.");
+      return;
+    }
+    if (photo && (photo.size > 5 * 1024 * 1024 ||
+      !["image/jpeg", "image/png", "image/webp", "image/avif"].includes(photo.type))) {
+      setError("Proof photos must be JPG, PNG, WEBP, or AVIF and no larger than 5 MB.");
+      return;
+    }
 
     setUpdatingId(delivery.delivery_id);
     setError(null);
     setNotice(null);
 
-    const { error: rpcError } = await supabase.rpc(
-      "update_delivery_status_with_location",
-      {
+    let uploadedPhotoPath: string | null = null;
+    let rpcError: { message: string } | null = null;
+
+    if (status === "delivered") {
+      if (photo) {
+        const extensionByType: Record<string, string> = {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/webp": "webp",
+          "image/avif": "avif",
+        };
+        uploadedPhotoPath = `${delivery.delivery_id}/${userId}/${crypto.randomUUID()}.${extensionByType[photo.type]}`;
+        const { error: uploadError } = await supabase.storage
+          .from("delivery-proofs")
+          .upload(uploadedPhotoPath, photo, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: photo.type,
+          });
+
+        if (uploadError) {
+          setError(uploadError.message);
+          setUpdatingId(null);
+          return;
+        }
+      }
+
+      const result = await supabase.rpc("complete_delivery_with_proof", {
         p_delivery_id: delivery.delivery_id,
-        p_new_status: status,
-        p_remarks: remarks[delivery.delivery_id]?.trim() || undefined,
+        p_recipient_name: recipientName,
+        p_proof_notes: note || undefined,
+        p_photo_path: uploadedPhotoPath ?? undefined,
         p_latitude: location?.latitude ?? undefined,
         p_longitude: location?.longitude ?? undefined,
         p_accuracy_m: location?.accuracy ?? undefined,
         p_captured_at: location?.capturedAt ?? undefined,
-      },
-    );
+      });
+      rpcError = result.error;
+    } else {
+      const result = await supabase.rpc("update_delivery_status_with_location", {
+        p_delivery_id: delivery.delivery_id,
+        p_new_status: status,
+        p_remarks: note || undefined,
+        p_latitude: location?.latitude ?? undefined,
+        p_longitude: location?.longitude ?? undefined,
+        p_accuracy_m: location?.accuracy ?? undefined,
+        p_captured_at: location?.capturedAt ?? undefined,
+      });
+      rpcError = result.error;
+    }
 
     if (rpcError) {
+      if (uploadedPhotoPath) {
+        await supabase.storage.from("delivery-proofs").remove([uploadedPhotoPath]);
+      }
       setError(rpcError.message);
     } else {
       setNotice(
-        location
-          ? `Delivery marked as ${statusLabel[status]}. The captured location was saved.`
-          : `Delivery marked as ${statusLabel[status]}.`,
+        status === "delivered"
+          ? "Delivery completed and proof of delivery saved."
+          : location
+            ? `Delivery marked as ${statusLabel[status]}. The captured location was saved.`
+            : `Delivery marked as ${statusLabel[status]}.`,
       );
       setRemarks((current) => ({ ...current, [delivery.delivery_id]: "" }));
+      setRecipientNames((current) => ({ ...current, [delivery.delivery_id]: "" }));
+      setProofFiles((current) => {
+        const next = { ...current };
+        delete next[delivery.delivery_id];
+        return next;
+      });
       setCapturedLocations((current) => {
         const next = { ...current };
         delete next[delivery.delivery_id];
@@ -375,7 +454,10 @@ export function DeliveryDashboard({
                       <div className="space-y-2">
                         <SectionHeading title="Record the delivery outcome" />
                         <label className="block space-y-1.5">
-                          <span className="text-sm font-medium">Delivery notes</span>
+                          <span className="text-sm font-medium">
+                            {canComplete ? "Delivery notes or proof details" : "Delivery notes"}
+                            {delivery.delivery_status === "in_transit" ? " (required if delivery fails)" : ""}
+                          </span>
                           <textarea
                             className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             value={remarks[delivery.delivery_id] ?? ""}
@@ -389,6 +471,60 @@ export function DeliveryDashboard({
                             maxLength={1000}
                           />
                         </label>
+                        {canComplete ? (
+                          <div className="grid gap-3 rounded-lg border border-border bg-background p-3 sm:grid-cols-2">
+                            <label className="min-w-0 space-y-1.5">
+                              <span className="text-sm font-medium">Received by <span className="text-destructive">*</span></span>
+                              <input
+                                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                value={recipientNames[delivery.delivery_id] ?? ""}
+                                onChange={(event) => setRecipientNames((current) => ({
+                                  ...current,
+                                  [delivery.delivery_id]: event.target.value,
+                                }))}
+                                maxLength={120}
+                                minLength={2}
+                                placeholder="Recipient full name"
+                              />
+                            </label>
+                            <label className="min-w-0 space-y-1.5">
+                              <span className="text-sm font-medium">Proof photo (optional)</span>
+                              <input
+                                className="block w-full min-w-0 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/avif"
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  setProofFiles((current) => ({
+                                    ...current,
+                                    [delivery.delivery_id]: file,
+                                  }));
+                                }}
+                              />
+                              <span className="block text-xs text-muted-foreground">
+                                JPG, PNG, WEBP, or AVIF · Max 5 MB
+                              </span>
+                              {proofFiles[delivery.delivery_id] ? (
+                                <button
+                                  type="button"
+                                  className="text-xs font-medium text-primary underline underline-offset-2"
+                                  onClick={() => setProofFiles((current) => {
+                                    const next = { ...current };
+                                    delete next[delivery.delivery_id];
+                                    return next;
+                                  })}
+                                >
+                                  Remove {proofFiles[delivery.delivery_id]?.name}
+                                </button>
+                              ) : null}
+                            </label>
+                          </div>
+                        ) : null}
+                        {delivery.delivery_status === "in_transit" && (remarks[delivery.delivery_id]?.trim().length ?? 0) < 5 ? (
+                          <p className="text-xs text-muted-foreground">
+                            A reason of at least 5 characters is required to report a failed delivery.
+                          </p>
+                        ) : null}
                         <div className="flex flex-wrap gap-2">
                           {canStart ? (
                             <button
@@ -406,7 +542,7 @@ export function DeliveryDashboard({
                             <button
                               type="button"
                               className={buttonClass}
-                              disabled={updatingId === delivery.delivery_id}
+                              disabled={updatingId === delivery.delivery_id || (recipientNames[delivery.delivery_id]?.trim().length ?? 0) < 2}
                               onClick={() =>
                                 setPendingUpdate({ delivery, status: "delivered" })
                               }
@@ -414,16 +550,18 @@ export function DeliveryDashboard({
                               Review delivered update
                             </button>
                           ) : null}
-                          <button
-                            type="button"
-                            className={secondaryButtonClass}
-                            disabled={updatingId === delivery.delivery_id}
-                            onClick={() =>
-                              setPendingUpdate({ delivery, status: "failed" })
-                            }
-                          >
-                            Review failed delivery
-                          </button>
+                          {canComplete ? (
+                            <button
+                              type="button"
+                              className={secondaryButtonClass}
+                              disabled={updatingId === delivery.delivery_id || (remarks[delivery.delivery_id]?.trim().length ?? 0) < 5}
+                              onClick={() =>
+                                setPendingUpdate({ delivery, status: "failed" })
+                              }
+                            >
+                              Review failed delivery
+                            </button>
+                          ) : null}
                         </div>
                       </div>
 
@@ -533,6 +671,23 @@ export function DeliveryDashboard({
                       {record.remarks ? (
                         <p className="mt-1 break-words text-sm text-muted-foreground">{record.remarks}</p>
                       ) : null}
+                      {record.new_status === "delivered" && proofs.find((proof) => proof.delivery_id === record.delivery_id) ? (
+                        <div className="mt-2 rounded-lg bg-muted/50 p-3 text-sm">
+                          <p className="font-medium">
+                            Proof of delivery · Received by {proofs.find((proof) => proof.delivery_id === record.delivery_id)?.recipient_name}
+                          </p>
+                          {proofs.find((proof) => proof.delivery_id === record.delivery_id)?.proof_notes ? (
+                            <p className="mt-1 break-words text-xs text-muted-foreground">
+                              {proofs.find((proof) => proof.delivery_id === record.delivery_id)?.proof_notes}
+                            </p>
+                          ) : null}
+                          {proofs.find((proof) => proof.delivery_id === record.delivery_id)?.photo_path ? (
+                            <div className="mt-2">
+                              <DeliveryProofPhotoLink photoPath={proofs.find((proof) => proof.delivery_id === record.delivery_id)!.photo_path!} />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                     <time className="shrink-0 text-xs text-muted-foreground">
                       {formatDate(record.created_at)}
@@ -575,6 +730,25 @@ export function DeliveryDashboard({
             <p className="text-sm">
               {pendingUpdate.delivery.delivery_address}
             </p>
+            {pendingUpdate.status === "delivered" ? (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <p className="text-sm font-medium">
+                  Recipient: {recipientNames[pendingUpdate.delivery.delivery_id]?.trim()}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {proofFiles[pendingUpdate.delivery.delivery_id]
+                    ? "Photo: " + proofFiles[pendingUpdate.delivery.delivery_id]?.name
+                    : "No photo attached. Recipient name and confirmation will still be recorded."}
+                </p>
+                {remarks[pendingUpdate.delivery.delivery_id]?.trim() ? (
+                  <p className="break-words text-sm">{remarks[pendingUpdate.delivery.delivery_id]?.trim()}</p>
+                ) : null}
+              </div>
+            ) : pendingUpdate.status === "failed" ? (
+              <p className="rounded-lg border border-border p-3 text-sm">
+                Reason: {remarks[pendingUpdate.delivery.delivery_id]?.trim()}
+              </p>
+            ) : null}
             {capturedLocations[pendingUpdate.delivery.delivery_id] ? (
               <p className="rounded-lg bg-[#f3e6d3] p-3 text-xs text-[#805126]">
                 A device location will be attached to this update.

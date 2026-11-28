@@ -23,8 +23,10 @@ import type {
   DeliveryStatusHistory,
   DeliveryLocationRecord,
   OrderPayment,
+  DeliveryProof,
 } from "./types";
 import { WorkspaceShell } from "./workspace-shell";
+import { DeliveryProofPhotoLink } from "./delivery-proof-photo";
 import {
   EmptyState,
   Notice,
@@ -51,6 +53,21 @@ type ReportStatusBreakdown = {
   status: string;
   count: number;
   order_value?: number;
+};
+
+type AdminDeliveryPerformanceSummary = {
+  total_count: number;
+  unassigned_count: number;
+  overdue_active_count: number;
+  scheduled_count: number;
+  delivered_count: number;
+  failed_count: number;
+  delivered_with_schedule_count: number;
+  on_time_delivered_count: number;
+  late_delivered_count: number;
+  on_time_rate: number;
+  average_hours_to_completion: number | null;
+  status_breakdown: Array<{ status: string; count: number }>;
 };
 
 type AdminPaymentReportingSummary = {
@@ -130,6 +147,14 @@ type AdminReportingSummary = {
   };
 };
 
+function toLocalDateTimeInput(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const adjusted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return adjusted.toISOString().slice(0, 16);
+}
+
 function getManilaDate(offsetDays = 0): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Manila",
@@ -183,6 +208,8 @@ export function AdminDashboard({
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [deliveryProofs, setDeliveryProofs] = useState<DeliveryProof[]>([]);
+  const [deliveryScheduleDrafts, setDeliveryScheduleDrafts] = useState<Record<string, string>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [payments, setPayments] = useState<OrderPayment[]>([]);
@@ -195,6 +222,7 @@ export function AdminDashboard({
   const [loadingMoreStockTransactions, setLoadingMoreStockTransactions] = useState(false);
   const [savingPaymentOrderId, setSavingPaymentOrderId] = useState<string | null>(null);
   const [paymentReportData, setPaymentReportData] = useState<AdminPaymentReportingSummary | null>(null);
+  const [deliveryPerformance, setDeliveryPerformance] = useState<AdminDeliveryPerformanceSummary | null>(null);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
   const [locationRecords, setLocationRecords] = useState<DeliveryLocationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -215,7 +243,7 @@ export function AdminDashboard({
     setReportLoading(true);
     setReportError(null);
 
-    const [orderReportResult, paymentReportResult] = await Promise.all([
+    const [orderReportResult, paymentReportResult, deliveryPerformanceResult] = await Promise.all([
       supabase.rpc("get_admin_reporting_summary", {
         p_start_date: startDate,
         p_end_date: endDate,
@@ -224,18 +252,29 @@ export function AdminDashboard({
         p_start_date: startDate,
         p_end_date: endDate,
       }),
+      supabase.rpc("get_admin_delivery_performance_summary", {
+        p_start_date: startDate,
+        p_end_date: endDate,
+      }),
     ]);
 
     const reportErrorMessage =
-      orderReportResult.error?.message ?? paymentReportResult.error?.message ?? null;
+      orderReportResult.error?.message ??
+      paymentReportResult.error?.message ??
+      deliveryPerformanceResult.error?.message ??
+      null;
 
     if (reportErrorMessage) {
       setReportData(null);
       setPaymentReportData(null);
+      setDeliveryPerformance(null);
       setReportError(reportErrorMessage);
     } else {
       setReportData(orderReportResult.data as unknown as AdminReportingSummary);
       setPaymentReportData(paymentReportResult.data as unknown as AdminPaymentReportingSummary);
+      setDeliveryPerformance(
+        deliveryPerformanceResult.data as unknown as AdminDeliveryPerformanceSummary,
+      );
     }
 
     setReportLoading(false);
@@ -264,6 +303,7 @@ export function AdminDashboard({
       orderResult,
       detailResult,
       deliveryResult,
+      deliveryProofResult,
       profileResult,
       transactionResult,
       paymentResult,
@@ -277,6 +317,7 @@ export function AdminDashboard({
       supabase.from("customer_orders").select("*").order("order_date", { ascending: false }).limit(200),
       supabase.from("order_details").select("*").limit(1000),
       supabase.from("deliveries").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("delivery_proofs").select("*").order("received_at", { ascending: false }).limit(300),
       supabase.from("profiles").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("stock_transactions").select("*").order("transaction_date", { ascending: false }).range(0, 49),
       supabase.from("order_payments").select("*").order("payment_date", { ascending: false }).limit(500),
@@ -292,6 +333,7 @@ export function AdminDashboard({
       orderResult.error ??
       detailResult.error ??
       deliveryResult.error ??
+      deliveryProofResult.error ??
       profileResult.error ??
       transactionResult.error ??
       paymentResult.error ??
@@ -323,6 +365,7 @@ export function AdminDashboard({
     setOrders(orderResult.data ?? []);
     setOrderDetails(detailResult.data ?? []);
     setDeliveries(deliveryResult.data ?? []);
+    setDeliveryProofs(deliveryProofResult.data ?? []);
     setProfiles(profileResult.data ?? []);
     setTransactions(transactionResult.data ?? []);
     setPayments(paymentResult.data ?? []);
@@ -901,6 +944,43 @@ export function AdminDashboard({
     }
   };
 
+  const updateDeliverySchedule = async (deliveryId: string) => {
+    const localDateTime = deliveryScheduleDrafts[deliveryId];
+    const scheduledAt = localDateTime ? new Date(localDateTime) : null;
+
+    if (!scheduledAt || Number.isNaN(scheduledAt.getTime())) {
+      setError("Choose a valid delivery date and time.");
+      return;
+    }
+    if (scheduledAt.getTime() < Date.now()) {
+      setError("A delivery cannot be scheduled in the past.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    const { error: scheduleError } = await supabase.rpc("update_delivery_schedule", {
+      p_delivery_id: deliveryId,
+      p_delivery_date: scheduledAt.toISOString(),
+    });
+
+    if (scheduleError) {
+      setError(scheduleError.message);
+    } else {
+      setDeliveryScheduleDrafts((current) => {
+        const next = { ...current };
+        delete next[deliveryId];
+        return next;
+      });
+      setNotice("Delivery schedule updated.");
+      await loadData();
+    }
+
+    setSaving(false);
+  };
+
   const updateProfile = async (
     profileId: string,
     updates: { role?: AppRole; status?: boolean },
@@ -1178,7 +1258,7 @@ export function AdminDashboard({
         <EmptyState>No products have been added.</EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[940px] border-collapse text-left text-sm">
             <thead className="bg-muted/70 text-muted-foreground">
               <tr>
                 <th className="px-4 py-3 font-medium">Product</th>
@@ -1751,9 +1831,40 @@ export function AdminDashboard({
     </div>
   );
 
+  const activeDeliveryCount = deliveries.filter((delivery) =>
+    ["pending", "assigned", "in_transit"].includes(delivery.delivery_status),
+  ).length;
+  const unassignedDeliveryCount = deliveries.filter((delivery) =>
+    ["pending", "assigned", "in_transit"].includes(delivery.delivery_status) && !delivery.user_id,
+  ).length;
+  const overdueDeliveryCount = deliveries.filter((delivery) =>
+    ["pending", "assigned", "in_transit"].includes(delivery.delivery_status) &&
+    delivery.delivery_date !== null &&
+    new Date(delivery.delivery_date).getTime() < Date.now(),
+  ).length;
+  const failedDeliveryCount = deliveries.filter((delivery) => delivery.delivery_status === "failed").length;
+
   const renderDeliveries = () => (
     <div className="space-y-4">
-      <SectionHeading title="Deliveries" description="Assign delivery personnel and monitor recorded delivery status." />
+      <SectionHeading
+        title="Deliveries"
+        description="Assign delivery personnel, set schedules, and review proof of delivery."
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: "Active deliveries", value: activeDeliveryCount },
+          { label: "Unassigned", value: unassignedDeliveryCount },
+          { label: "Overdue", value: overdueDeliveryCount },
+          { label: "Failed attempts", value: failedDeliveryCount },
+        ].map((item) => (
+          <article key={item.label} className="rounded-xl border border-border bg-card p-4">
+            <p className="text-sm text-muted-foreground">{item.label}</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">{item.value}</p>
+          </article>
+        ))}
+      </div>
+
       {deliveries.length === 0 ? (
         <EmptyState>There are no delivery records yet.</EmptyState>
       ) : (
@@ -1762,6 +1873,13 @@ export function AdminDashboard({
             const order = orders.find((item) => item.order_id === delivery.order_id);
             const customer = order ? customerForOrder(order) : undefined;
             const assignee = profiles.find((profile) => profile.id === delivery.user_id);
+            const proof = deliveryProofs.find((item) => item.delivery_id === delivery.delivery_id);
+            const closed = ["delivered", "failed", "cancelled"].includes(delivery.delivery_status);
+            const started = delivery.delivery_status === "in_transit";
+            const scheduleValue =
+              deliveryScheduleDrafts[delivery.delivery_id] ??
+              toLocalDateTimeInput(delivery.delivery_date);
+
             return (
               <article key={delivery.delivery_id} className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1772,28 +1890,79 @@ export function AdminDashboard({
                   </div>
                   <StatusBadge status={delivery.delivery_status} />
                 </div>
-                <div className="mt-4 grid gap-3 border-t border-border pt-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                  <label className="space-y-1.5">
-                    <span className="text-sm font-medium">Delivery personnel</span>
-                    <select
-                      className={fieldClass}
-                      value={delivery.user_id ?? ""}
-                      onChange={(event) => void assignDelivery(delivery.delivery_id, event.target.value)}
-                      disabled={["delivered", "cancelled"].includes(delivery.delivery_status)}
+
+                <div className="mt-4 grid gap-4 border-t border-border pt-4 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-sm font-medium">Delivery personnel</span>
+                      <select
+                        className={fieldClass}
+                        value={delivery.user_id ?? ""}
+                        onChange={(event) => void assignDelivery(delivery.delivery_id, event.target.value)}
+                        disabled={closed || started || saving}
+                      >
+                        <option value="">Not assigned</option>
+                        {deliveryProfiles.map((profile) => (
+                          <option key={profile.id} value={profile.id}>{profile.username}</option>
+                        ))}
+                      </select>
+                      <span className="block text-xs text-muted-foreground">
+                        {assignee ? `Assigned to ${assignee.username}` : "Choose an active delivery account."}
+                        {started ? " Reassignment is locked after the driver starts the delivery." : ""}
+                      </span>
+                    </label>
+                  </div>
+
+                  <form
+                    className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void updateDeliverySchedule(delivery.delivery_id);
+                    }}
+                  >
+                    <label className="min-w-0 space-y-1.5">
+                      <span className="text-sm font-medium">Scheduled date and time</span>
+                      <input
+                        className={fieldClass}
+                        type="datetime-local"
+                        value={scheduleValue}
+                        min={toLocalDateTimeInput(new Date().toISOString())}
+                        onChange={(event) => setDeliveryScheduleDrafts((current) => ({
+                          ...current,
+                          [delivery.delivery_id]: event.target.value,
+                        }))}
+                        disabled={closed || saving}
+                        required
+                      />
+                      <span className="block text-xs text-muted-foreground">
+                        Current schedule: {formatDate(delivery.delivery_date)}
+                      </span>
+                    </label>
+                    <button
+                      type="submit"
+                      className={secondaryButtonClass}
+                      disabled={closed || saving || !scheduleValue}
                     >
-                      <option value="">Not assigned</option>
-                      {deliveryProfiles.map((profile) => (
-                        <option key={profile.id} value={profile.id}>{profile.username}</option>
-                      ))}
-                    </select>
-                    <span className="text-xs text-muted-foreground">
-                      {assignee ? `Assigned to ${assignee.username}` : "Choose an active delivery account."}
-                    </span>
-                  </label>
-                  <p className="text-sm text-muted-foreground sm:text-right">
-                    {formatDate(delivery.delivery_date)}
-                  </p>
+                      {saving ? "Saving..." : "Save schedule"}
+                    </button>
+                  </form>
                 </div>
+
+                {proof ? (
+                  <section className="mt-4 space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-sm">Proof of delivery</p>
+                      <span className="text-xs text-muted-foreground">{formatDate(proof.received_at)}</span>
+                    </div>
+                    <p className="text-sm">Received by: <strong>{proof.recipient_name}</strong></p>
+                    {proof.proof_notes ? (
+                      <p className="break-words text-sm text-muted-foreground">{proof.proof_notes}</p>
+                    ) : null}
+                    {proof.photo_path ? <DeliveryProofPhotoLink photoPath={proof.photo_path} /> : (
+                      <p className="text-xs text-muted-foreground">No photo was attached.</p>
+                    )}
+                  </section>
+                ) : null}
               </article>
             );
           })}
@@ -1821,6 +1990,7 @@ export function AdminDashboard({
                 <th className="px-4 py-3 font-medium">Updated by</th>
                 <th className="px-4 py-3 font-medium">Date and time</th>
                 <th className="px-4 py-3 font-medium">Remarks</th>
+                <th className="px-4 py-3 font-medium">Proof of delivery</th>
               </tr>
             </thead>
             <tbody>
@@ -1830,6 +2000,10 @@ export function AdminDashboard({
                   ? orders.find((item) => item.order_id === delivery.order_id)
                   : undefined;
                 const actor = profiles.find((profile) => profile.id === record.updated_by);
+                const proof =
+                  record.new_status === "delivered"
+                    ? deliveryProofs.find((item) => item.delivery_id === record.delivery_id)
+                    : undefined;
                 return (
                   <tr key={record.delivery_status_history_id} className="border-t border-border">
                     <td className="whitespace-nowrap px-4 py-3 font-medium">
@@ -1850,6 +2024,16 @@ export function AdminDashboard({
                     </td>
                     <td className="max-w-xs px-4 py-3 text-muted-foreground">
                       {record.remarks || "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      {proof ? (
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium">{proof.recipient_name}</p>
+                          {proof.photo_path ? <DeliveryProofPhotoLink photoPath={proof.photo_path} /> : (
+                            <span className="text-xs text-muted-foreground">No photo</span>
+                          )}
+                        </div>
+                      ) : "—"}
                     </td>
                   </tr>
                 );
@@ -2494,7 +2678,7 @@ export function AdminDashboard({
               <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
                 <SectionHeading
                   title="Delivery performance"
-                  description="Delivery records created within the selected period."
+                  description="Assignment, overdue schedules, and on-time completion for deliveries created in the selected period."
                 />
                 <div className="grid grid-cols-2 gap-3">
                   {[
@@ -2502,6 +2686,8 @@ export function AdminDashboard({
                     { label: "Delivered", value: report.deliveries.delivered_count },
                     { label: "Failed", value: report.deliveries.failed_count },
                     { label: "Active", value: report.deliveries.active_count },
+                    { label: "Unassigned", value: deliveryPerformance?.unassigned_count ?? 0 },
+                    { label: "Overdue active", value: deliveryPerformance?.overdue_active_count ?? 0 },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground">{item.label}</p>
@@ -2509,14 +2695,42 @@ export function AdminDashboard({
                     </div>
                   ))}
                 </div>
-                <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
+                <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
                   <div>
-                    <p className="text-xs text-muted-foreground">Completion rate</p>
+                    <p className="text-xs text-muted-foreground">Delivery completion rate</p>
                     <p className="text-xl font-semibold tabular-nums">
                       {Number(report.deliveries.completion_rate).toFixed(1)}%
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div>
+                    <p className="text-xs text-muted-foreground">On-time rate</p>
+                    <p className="text-xl font-semibold tabular-nums">
+                      {deliveryPerformance && deliveryPerformance.delivered_with_schedule_count > 0
+                        ? `${Number(deliveryPerformance.on_time_rate).toFixed(1)}%`
+                        : "Not available"}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-muted-foreground">On-time deliveries</p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {deliveryPerformance?.on_time_delivered_count ?? 0}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Late deliveries</p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {deliveryPerformance?.late_delivered_count ?? 0}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Scheduled deliveries</p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {deliveryPerformance?.scheduled_count ?? 0}
+                    </p>
+                  </div>
+                  <div className="text-left sm:text-right">
                     <p className="text-xs text-muted-foreground">Average time to completion</p>
                     <p className="text-sm font-semibold tabular-nums">
                       {report.deliveries.average_hours_to_completion === null
@@ -2525,6 +2739,9 @@ export function AdminDashboard({
                     </p>
                   </div>
                 </div>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  On-time rate is calculated only from delivered records with a scheduled date and a recorded completion timestamp. Deliveries without a schedule are not included in that rate.
+                </p>
                 {report.deliveries.total_count === 0 ? (
                   <p className="text-xs text-muted-foreground">No delivery records were created during this period.</p>
                 ) : null}

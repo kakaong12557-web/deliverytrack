@@ -47,6 +47,14 @@ Delivery tracking records assignments and status. Live vehicle GPS tracking and 
 
 Delivery personnel can optionally capture a single device location when confirming a delivery status update. The browser requests geolocation permission only after the driver selects **Capture device location**. Coordinates, accuracy (when provided), and capture time are saved with the delivery update. Administrators and staff can review permitted location records and delivery status history. The system does not perform continuous or background tracking.
 
+## Delivery assignment, scheduling, and proof of delivery
+
+Administrators and staff can assign deliveries to active delivery personnel and set a future schedule. Reassignment is locked after a driver starts a delivery or records a failed, delivered, or cancelled outcome. Failed delivery attempts require a reason and can only be recorded after the delivery is in transit.
+
+A delivery can be completed only after the assigned driver records the recipient's name. A note and proof photo are optional. Proof photos are stored in a private Supabase Storage bucket and are made available through short-lived signed URLs only to administrators, staff, the assigned driver, and the customer who owns the order. Proof records are append-only, with server-controlled receipt timestamps. Completion status, proof details, and optional GPS capture are saved together. Continuous or background GPS tracking is not used.
+
+Delivery performance reporting includes unassigned and overdue active deliveries, on-time and late completions, and average time to completion. The on-time rate includes only delivered records with both a scheduled date and a recorded completion timestamp. Existing historical deliveries are not retroactively populated with proof records.
+
 ## Inventory movement and payment records
 
 Inventory changes are recorded in the stock movement ledger. Customer order placement reserves stock through the order-detail insert trigger, and eligible cancelled orders create a restock movement. Stock changes are applied under a row lock so stock-out operations cannot reduce inventory below zero. The inventory screen displays reorder status and loads movement history in pages.

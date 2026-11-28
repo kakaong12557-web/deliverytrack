@@ -6,6 +6,7 @@ import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getProductImageUrl, ProductImageView } from "./product-images";
 import { WorkspaceShell } from "./workspace-shell";
+import { DeliveryProofPhotoLink } from "./delivery-proof-photo";
 import type {
   Customer,
   CustomerOrder,
@@ -76,6 +77,7 @@ export function CustomerDashboard({
   const [orderPayments, setOrderPayments] = useState<OrderPayment[]>([]);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
   const [deliveryLocations, setDeliveryLocations] = useState<DeliveryLocationRecord[]>([]);
+  const [deliveryProofs, setDeliveryProofs] = useState<DeliveryProof[]>([]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
@@ -154,6 +156,7 @@ export function CustomerDashboard({
       setOrderPayments([]);
       setDeliveryHistory([]);
       setDeliveryLocations([]);
+      setDeliveryProofs([]);
       setCart({});
       setError("Your customer profile is not available. Contact the administrator.");
       setLoading(false);
@@ -256,7 +259,7 @@ export function CustomerDashboard({
 
         const deliveryIds = deliveryRows.map((delivery) => delivery.delivery_id);
         if (deliveryIds.length > 0) {
-          const [historyResult, locationResult] = await Promise.all([
+          const [historyResult, locationResult, proofResult] = await Promise.all([
             supabase
               .from("delivery_status_history")
               .select("*")
@@ -269,23 +272,32 @@ export function CustomerDashboard({
               .in("delivery_id", deliveryIds)
               .order("captured_at", { ascending: false })
               .limit(100),
+            supabase
+              .from("delivery_proofs")
+              .select("*")
+              .in("delivery_id", deliveryIds)
+              .order("received_at", { ascending: false }),
           ]);
 
-          if (historyResult.error || locationResult.error) {
+          if (historyResult.error || locationResult.error || proofResult.error) {
             setError(
               historyResult.error?.message ??
                 locationResult.error?.message ??
+                proofResult.error?.message ??
                 "Unable to load delivery tracking history.",
             );
             setDeliveryHistory([]);
             setDeliveryLocations([]);
+            setDeliveryProofs([]);
           } else {
             setDeliveryHistory(historyResult.data ?? []);
             setDeliveryLocations(locationResult.data ?? []);
+            setDeliveryProofs(proofResult.data ?? []);
           }
         } else {
           setDeliveryHistory([]);
           setDeliveryLocations([]);
+          setDeliveryProofs([]);
         }
       }
     } else {
@@ -294,6 +306,7 @@ export function CustomerDashboard({
       setOrderPayments([]);
       setDeliveryHistory([]);
       setDeliveryLocations([]);
+      setDeliveryProofs([]);
     }
 
     setLoading(false);
@@ -543,6 +556,9 @@ export function CustomerDashboard({
     ? deliveryLocations.filter((record) => record.delivery_id === selectedDelivery.delivery_id)
     : [];
   const latestRecordedLocation = selectedDeliveryLocations[0] ?? null;
+  const selectedDeliveryProof = selectedDelivery
+    ? deliveryProofs.find((proof) => proof.delivery_id === selectedDelivery.delivery_id) ?? null
+    : null;
   const selectedOrderPayments = selectedOrder
     ? orderPayments.filter((payment) => payment.order_id === selectedOrder.order_id)
     : [];
@@ -1311,6 +1327,43 @@ export function CustomerDashboard({
             ) : null}
           </section>
         </div>
+
+        {selectedDelivery?.delivery_status === "delivered" ? (
+          <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <SectionHeading
+              title="Proof of delivery"
+              description="Completion details recorded by the assigned delivery personnel."
+            />
+            {selectedDeliveryProof ? (
+              <div className="space-y-2">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Received by</p>
+                    <p className="mt-1 font-semibold">{selectedDeliveryProof.recipient_name}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Confirmed at</p>
+                    <p className="mt-1 font-semibold">{formatDate(selectedDeliveryProof.received_at)}</p>
+                  </div>
+                </div>
+                {selectedDeliveryProof.proof_notes ? (
+                  <p className="break-words rounded-lg bg-muted/50 p-3 text-sm">
+                    {selectedDeliveryProof.proof_notes}
+                  </p>
+                ) : null}
+                {selectedDeliveryProof.photo_path ? (
+                  <DeliveryProofPhotoLink photoPath={selectedDeliveryProof.photo_path} />
+                ) : (
+                  <p className="text-xs text-muted-foreground">No proof photo was attached.</p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                This delivery was completed before proof-of-delivery records were introduced. No recipient details or photo were recorded.
+              </p>
+            )}
+          </section>
+        ) : null}
 
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -276,6 +276,54 @@ export type Database = {
           },
         ]
       }
+      delivery_proofs: {
+        Row: {
+          created_at: string
+          delivery_id: string
+          delivery_proof_id: string
+          photo_path: string | null
+          proof_notes: string | null
+          received_at: string
+          recipient_name: string
+          recorded_by: string
+        }
+        Insert: {
+          created_at?: string
+          delivery_id: string
+          delivery_proof_id?: string
+          photo_path?: string | null
+          proof_notes?: string | null
+          received_at?: string
+          recipient_name: string
+          recorded_by: string
+        }
+        Update: {
+          created_at?: string
+          delivery_id?: string
+          delivery_proof_id?: string
+          photo_path?: string | null
+          proof_notes?: string | null
+          received_at?: string
+          recipient_name?: string
+          recorded_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_proofs_delivery_id_fkey"
+            columns: ["delivery_id"]
+            isOneToOne: true
+            referencedRelation: "deliveries"
+            referencedColumns: ["delivery_id"]
+          },
+          {
+            foreignKeyName: "delivery_proofs_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       delivery_status_history: {
         Row: {
           created_at: string
@@ -618,6 +666,19 @@ export type Database = {
         }
         Returns: string
       }
+      complete_delivery_with_proof: {
+        Args: {
+          p_accuracy_m?: number
+          p_captured_at?: string
+          p_delivery_id: string
+          p_latitude?: number
+          p_longitude?: number
+          p_photo_path?: string
+          p_proof_notes?: string
+          p_recipient_name: string
+        }
+        Returns: string
+      }
       create_customer_order: {
         Args: {
           p_delivery_address: string
@@ -650,6 +711,10 @@ export type Database = {
         }
         Returns: string
       }
+      get_admin_delivery_performance_summary: {
+        Args: { p_end_date: string; p_start_date: string }
+        Returns: Json
+      }
       get_admin_payment_reporting_summary: {
         Args: { p_end_date: string; p_start_date: string }
         Returns: Json
@@ -670,6 +735,10 @@ export type Database = {
       }
       set_customer_cart_item: {
         Args: { p_product_id: string; p_quantity: number }
+        Returns: undefined
+      }
+      update_delivery_schedule: {
+        Args: { p_delivery_date: string; p_delivery_id: string }
         Returns: undefined
       }
       update_delivery_status: {

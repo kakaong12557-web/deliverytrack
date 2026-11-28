@@ -13,6 +13,7 @@ export type StockTransaction = Tables<"stock_transactions">;
 export type OrderPayment = Tables<"order_payments">;
 export type DeliveryStatusHistory = Tables<"delivery_status_history">;
 export type DeliveryLocationRecord = Tables<"delivery_location_records">;
+export type DeliveryProof = Tables<"delivery_proofs">;
 
 export type ProductWithStock = Product & {
   current_stock: number;
