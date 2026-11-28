@@ -413,6 +413,13 @@ export function AdminDashboard({
   const deliveryProfiles = profiles.filter(
     (profile) => profile.role === "delivery" && profile.status,
   );
+  // Customer rows are retained for order history, but only active profiles whose
+  // current role is "customer" should appear in the customer directory.
+  const customerDirectory = customers.filter((customer) => {
+    if (!customer.user_id) return false;
+    const profile = profiles.find((item) => item.id === customer.user_id);
+    return profile?.role === "customer" && profile.status;
+  });
   const visibleSections = sections.filter(
     (item) => item.id !== "users" || role === "admin",
   );
@@ -2180,9 +2187,12 @@ export function AdminDashboard({
 
   const renderCustomers = () => (
     <div className="space-y-4">
-      <SectionHeading title="Customers" description="Customer accounts and contact information." />
-      {customers.length === 0 ? (
-        <EmptyState>No customers have registered.</EmptyState>
+      <SectionHeading
+        title="Customers"
+        description="Active customer accounts only. Accounts assigned another role are managed under User Management."
+      />
+      {customerDirectory.length === 0 ? (
+        <EmptyState>No active customer accounts have registered.</EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full min-w-[650px] border-collapse text-left text-sm">
@@ -2195,7 +2205,7 @@ export function AdminDashboard({
               </tr>
             </thead>
             <tbody>
-              {customers.map((customer) =>
+              {customerDirectory.map((customer) =>
                 editingCustomerId === customer.customer_id ? (
                   <tr key={customer.customer_id} className="border-t border-border">
                     <td colSpan={4} className="p-3 sm:p-4">
