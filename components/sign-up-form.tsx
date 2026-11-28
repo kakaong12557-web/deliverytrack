@@ -50,7 +50,7 @@ export function SignUpForm({
             contact_number: contactNumber.trim(),
             address: address.trim(),
           },
-          emailRedirectTo: `${window.location.origin}/protected`,
+          emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") || window.location.origin}/protected`,
         },
       });
 

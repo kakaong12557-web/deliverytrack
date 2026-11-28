@@ -33,10 +33,17 @@ export function ForgotPasswordForm({
     setError(null);
 
     try {
-      // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/update-password`,
-      });
+      // Use the canonical production host in deployed environments so recovery
+      // emails never send production users back to a local development server.
+      const siteUrl =
+        process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
+        window.location.origin;
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        {
+          redirectTo: `${siteUrl}/auth/update-password`,
+        },
+      );
       if (error) throw error;
       setSuccess(true);
     } catch (error: unknown) {
