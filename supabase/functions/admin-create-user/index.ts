@@ -121,7 +121,7 @@ Deno.serve(async (request: Request) => {
     callerProfile.role !== "admin" ||
     callerProfile.status !== true
   ) {
-    return respond({ error: "Only an active administrator can invite staff or delivery personnel." }, 403, origin);
+    return respond({ error: "Only an active administrator can invite delivery personnel." }, 403, origin);
   }
 
   let body: Record<string, unknown>;
@@ -152,8 +152,8 @@ Deno.serve(async (request: Request) => {
     return respond({ error: "Contact number must be 30 characters or fewer." }, 400, origin);
   }
 
-  if (role !== "staff" && role !== "delivery") {
-    return respond({ error: "Only staff and delivery accounts can be created here." }, 400, origin);
+  if (role !== "delivery") {
+    return respond({ error: "Only delivery personnel accounts can be created here." }, 400, origin);
   }
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
@@ -201,7 +201,7 @@ Deno.serve(async (request: Request) => {
   }
 
   // The signup trigger creates a customer record for every Auth user.
-  // A staff or delivery account must not appear in the customer directory.
+  // A delivery account must not appear in the customer directory.
   const { error: customerCleanupError } = await adminClient
     .from("customers")
     .delete()
