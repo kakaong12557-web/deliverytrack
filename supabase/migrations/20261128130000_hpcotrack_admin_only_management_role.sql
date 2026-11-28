@@ -49,7 +49,7 @@ begin
     );
     v_updated_definition := replace(
       v_updated_definition,
-      $old$staff, or administrators$new$,
+      $old$staff, or administrators$old$,
       $new$or administrators$new$
     );
     if v_updated_definition is distinct from v_definition then
