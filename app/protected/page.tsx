@@ -29,7 +29,7 @@ async function AuthenticatedWorkspace() {
   const role = profile.role as AppRole;
   const displayName = profile.username || "User";
 
-  if (role === "admin" || role === "staff") {
+  if (role === "admin") {
     return <AdminDashboard userId={userId} role={role} displayName={displayName} />;
   }
 
