@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
 
 type BrowserSupabaseClient = ReturnType<typeof createClient>;
@@ -9,15 +9,40 @@ export const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const extensionByMimeType: Record<string, string> = {
   "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/pjpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
   "image/avif": "avif",
 };
 
+const extensionByFileName: Record<string, string> = {
+  jpg: "jpg",
+  jpeg: "jpg",
+  png: "png",
+  webp: "webp",
+  avif: "avif",
+};
+
+const mimeTypeByExtension: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  avif: "image/avif",
+};
+
+export function getProductImageExtension(file: File): string | null {
+  const mimeType = file.type.toLowerCase();
+  if (extensionByMimeType[mimeType]) return extensionByMimeType[mimeType];
+
+  const fileExtension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return extensionByFileName[fileExtension] ?? null;
+}
+
 export function validateProductImage(file: File | null): string | null {
   if (!file) return null;
 
-  if (!extensionByMimeType[file.type]) {
+  if (!getProductImageExtension(file)) {
     return "Choose a JPG, PNG, WEBP, or AVIF image.";
   }
 
@@ -35,14 +60,16 @@ export async function uploadProductImage(
   const validationError = validateProductImage(file);
   if (validationError) throw new Error(validationError);
 
-  const extension = extensionByMimeType[file.type];
+  const extension = getProductImageExtension(file);
+  if (!extension) throw new Error("Choose a JPG, PNG, WEBP, or AVIF image.");
+
   const path = `products/${crypto.randomUUID()}.${extension}`;
 
   const { data, error } = await supabase.storage
     .from(PRODUCT_IMAGE_BUCKET)
     .upload(path, file, {
       cacheControl: "3600",
-      contentType: file.type,
+      contentType: mimeTypeByExtension[extension],
       upsert: false,
     });
 

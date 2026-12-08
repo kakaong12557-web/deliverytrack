@@ -10,6 +10,7 @@ import {
   uploadProductImage,
   validateProductImage,
 } from "./product-images";
+import { ProductImageUpload } from "./product-image-upload";
 import type {
   AppRole,
   Customer,
@@ -629,6 +630,12 @@ export function AdminDashboard({
     const reorderLevel = Number(form.get("reorder_level"));
     const additionalStock = Number(form.get("additional_stock"));
     const selectedCategoryId = String(form.get("category_id") ?? "") || null;
+    const selectedImage = form.get("image");
+    const imageFile =
+      selectedImage instanceof File && selectedImage.size > 0
+        ? selectedImage
+        : null;
+    const currentProduct = products.find((product) => product.product_id === productId);
 
     if (
       !productName ||
@@ -644,6 +651,12 @@ export function AdminDashboard({
       return;
     }
 
+    const imageValidationError = validateProductImage(imageFile);
+    if (imageValidationError) {
+      setError(imageValidationError);
+      return;
+    }
+
     if (
       selectedCategoryId &&
       !categories.some((category) => category.category_id === selectedCategoryId)
@@ -656,28 +669,77 @@ export function AdminDashboard({
     setError(null);
     setNotice(null);
 
-    const { error: updateError } = await supabase.rpc("update_product_and_add_stock_with_category", {
-      p_product_id: productId,
-      p_product_name: productName,
-      p_description: description,
-      p_unit_price: unitPrice,
-      p_reorder_level: reorderLevel,
-      p_additional_stock: additionalStock,
-      p_category_id: selectedCategoryId ?? undefined,
-    });
+    let uploadedImagePath: string | null = null;
+    try {
+      if (imageFile) {
+        uploadedImagePath = await uploadProductImage(supabase, imageFile);
+      }
 
-    if (updateError) {
-      setError(updateError.message);
-    } else {
-      setEditingProductId(null);
-      setNotice(
-        additionalStock > 0
-          ? `Product updated and ${additionalStock} unit(s) added to stock.`
-          : "Product updated.",
+      const { error: updateError } = await supabase.rpc("update_product_and_add_stock_with_category", {
+        p_product_id: productId,
+        p_product_name: productName,
+        p_description: description,
+        p_unit_price: unitPrice,
+        p_reorder_level: reorderLevel,
+        p_additional_stock: additionalStock,
+        p_category_id: selectedCategoryId ?? undefined,
+      });
+
+      if (updateError) throw updateError;
+    } catch (caughtError: unknown) {
+      if (uploadedImagePath) {
+        try {
+          await removeProductImage(supabase, uploadedImagePath);
+        } catch {
+          setError("Product update failed and the uploaded image could not be cleaned up.");
+          setSaving(false);
+          return;
+        }
+      }
+
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to update the product.",
       );
-      await loadData();
+      setSaving(false);
+      return;
     }
 
+    if (uploadedImagePath) {
+      const { error: imageUpdateError } = await supabase
+        .from("products")
+        .update({ image_path: uploadedImagePath })
+        .eq("product_id", productId);
+
+      if (imageUpdateError) {
+        try {
+          await removeProductImage(supabase, uploadedImagePath);
+          setError(`Product details were saved, but the image could not be updated: ${imageUpdateError.message}`);
+        } catch {
+          setError("Product details were saved, but the image could not be updated or cleaned up.");
+        }
+        setSaving(false);
+        await loadData();
+        return;
+      }
+
+      if (currentProduct?.image_path) {
+        try {
+          await removeProductImage(supabase, currentProduct.image_path);
+        } catch {
+          // The new image is already saved. A failed cleanup only leaves an unused old file.
+        }
+      }
+    }
+
+    setEditingProductId(null);
+    setNotice(
+      additionalStock > 0
+        ? `Product updated and ${additionalStock} unit(s) added to stock.`
+        : "Product updated.",
+    );
+    await loadData();
     setSaving(false);
   };
 
@@ -1321,11 +1383,7 @@ export function AdminDashboard({
             ))}
           </select>
         </label>
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium">Product image (optional)</span>
-          <input className={fieldClass} name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
-          <span className="text-xs text-muted-foreground">JPG, PNG, WEBP, or AVIF · Max 5 MB</span>
-        </label>
+        <ProductImageUpload name="image" className="sm:col-span-2 lg:col-span-2" />
         <div className="sm:col-span-2 lg:col-span-4">
           <button className={buttonClass} type="submit" disabled={saving}>
             {saving ? "Saving..." : "Add product"}
@@ -1388,6 +1446,12 @@ export function AdminDashboard({
                             ))}
                           </select>
                         </label>
+                        <ProductImageUpload
+                          name="image"
+                          currentImageUrl={getProductImageUrl(supabase, product.image_path)}
+                          currentImageAlt={product.product_name}
+                          className="sm:col-span-2 lg:col-span-2"
+                        />
                         <div className="space-y-2">
                           <p className="text-sm text-muted-foreground">
                             Current stock: <strong className="text-foreground tabular-nums">{product.current_stock}</strong>
