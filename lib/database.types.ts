@@ -23,6 +23,7 @@ export type Database = {
           quantity: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           cart_id: string
           cart_item_id?: string
@@ -62,6 +63,7 @@ export type Database = {
           created_at: string
           customer_id: string
         }
+        ComputedFields: never
         Insert: {
           cart_id?: string
           created_at?: string
@@ -93,6 +95,7 @@ export type Database = {
           total_amount: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           customer_id: string
@@ -123,6 +126,57 @@ export type Database = {
           },
         ]
       }
+      customer_saved_addresses: {
+        Row: {
+          address_id: string
+          address_line: string
+          city: string
+          contact_number: string
+          created_at: string
+          is_default: boolean
+          label: string
+          province: string
+          recipient_name: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          address_id?: string
+          address_line: string
+          city: string
+          contact_number: string
+          created_at?: string
+          is_default?: boolean
+          label: string
+          province: string
+          recipient_name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          address_id?: string
+          address_line?: string
+          city?: string
+          contact_number?: string
+          created_at?: string
+          is_default?: boolean
+          label?: string
+          province?: string
+          recipient_name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_saved_addresses_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           address: string
@@ -131,9 +185,11 @@ export type Database = {
           customer_id: string
           customer_name: string
           email: string | null
+          profile_picture_path: string | null
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string
           contact_number?: string | null
@@ -141,6 +197,7 @@ export type Database = {
           customer_id?: string
           customer_name: string
           email?: string | null
+          profile_picture_path?: string | null
           updated_at?: string
           user_id: string
         }
@@ -151,6 +208,7 @@ export type Database = {
           customer_id?: string
           customer_name?: string
           email?: string | null
+          profile_picture_path?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -177,6 +235,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           delivery_address: string
@@ -230,6 +289,7 @@ export type Database = {
           longitude: number
           recorded_at: string
         }
+        ComputedFields: never
         Insert: {
           accuracy_m?: number | null
           captured_at: string
@@ -287,6 +347,7 @@ export type Database = {
           recipient_name: string
           recorded_by: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           delivery_id: string
@@ -334,6 +395,7 @@ export type Database = {
           remarks: string | null
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           delivery_id: string
@@ -376,6 +438,7 @@ export type Database = {
           last_updated: string
           product_id: string
         }
+        ComputedFields: never
         Insert: {
           current_stock?: number
           inventory_id?: string
@@ -408,13 +471,14 @@ export type Database = {
           subtotal: number | null
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           order_detail_id?: string
           order_id: string
           product_id: string
           quantity: number
-          subtotal?: number | null
+          subtotal?: never
           unit_price: number
         }
         Update: {
@@ -423,7 +487,7 @@ export type Database = {
           order_id?: string
           product_id?: string
           quantity?: number
-          subtotal?: number | null
+          subtotal?: never
           unit_price?: number
         }
         Relationships: [
@@ -456,6 +520,7 @@ export type Database = {
           reference_number: string | null
           remarks: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -505,6 +570,7 @@ export type Database = {
           is_active: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           category_id?: string
           category_name: string
@@ -534,6 +600,7 @@ export type Database = {
           unit_price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           category_id?: string | null
           created_at?: string
@@ -577,6 +644,7 @@ export type Database = {
           updated_at: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
@@ -605,6 +673,7 @@ export type Database = {
           transaction_type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           product_id: string
           quantity: number
@@ -723,15 +792,9 @@ export type Database = {
         Args: { p_end_date: string; p_start_date: string }
         Returns: Json
       }
-      get_or_create_customer_cart: { Args: never; Returns: string }
-      record_stock_transaction: {
-        Args: {
-          p_product_id: string
-          p_quantity: number
-          p_remarks?: string
-          p_transaction_type: string
-        }
-        Returns: undefined
+      get_or_create_customer_cart: {
+        Args: Record<PropertyKey, never>
+        Returns: string
       }
       record_delivery_location: {
         Args: {
@@ -743,8 +806,21 @@ export type Database = {
         }
         Returns: string
       }
+      record_stock_transaction: {
+        Args: {
+          p_product_id: string
+          p_quantity: number
+          p_remarks?: string
+          p_transaction_type: string
+        }
+        Returns: undefined
+      }
       set_customer_cart_item: {
         Args: { p_product_id: string; p_quantity: number }
+        Returns: undefined
+      }
+      set_default_customer_address: {
+        Args: { p_address_id: string }
         Returns: undefined
       }
       update_delivery_schedule: {

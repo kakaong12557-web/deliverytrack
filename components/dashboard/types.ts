@@ -5,6 +5,7 @@ export type Product = Tables<"products">;
 export type ProductCategory = Tables<"product_categories">;
 export type Inventory = Tables<"inventory">;
 export type Customer = Tables<"customers">;
+export type SavedDeliveryAddress = Tables<"customer_saved_addresses">;
 export type Profile = Tables<"profiles">;
 export type CustomerOrder = Tables<"customer_orders">;
 export type OrderDetail = Tables<"order_details">;

@@ -5,11 +5,17 @@ import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getProductImageUrl, ProductImageView } from "./product-images";
+import {
+  CustomerProfilePictureField,
+  uploadCustomerProfilePicture,
+  validateCustomerProfilePicture,
+} from "./customer-profile-picture";
 import { WorkspaceShell } from "./workspace-shell";
 import { DeliveryProofPhotoLink } from "./delivery-proof-photo";
 import type {
   Customer,
   CustomerOrder,
+  SavedDeliveryAddress,
   Delivery,
   OrderDetail,
   ProductCategory,
@@ -87,6 +93,25 @@ export function CustomerDashboard({
   const [profilePhone, setProfilePhone] = useState("");
   const [profileAddress, setProfileAddress] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profilePictureFile, setProfilePictureFile] = useState<File | null>(null);
+  const [profilePictureError, setProfilePictureError] = useState<string | null>(null);
+  const [removeProfilePicture, setRemoveProfilePicture] = useState(false);
+  const [profilePictureUrl, setProfilePictureUrl] = useState<string | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedDeliveryAddress[]>([]);
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [addressLabel, setAddressLabel] = useState("Home");
+  const [addressRecipientName, setAddressRecipientName] = useState("");
+  const [addressContactNumber, setAddressContactNumber] = useState("");
+  const [addressStreet, setAddressStreet] = useState("");
+  const [addressCity, setAddressCity] = useState("");
+  const [addressProvince, setAddressProvince] = useState("");
+  const [addressIsDefault, setAddressIsDefault] = useState(false);
+  const [addressSaving, setAddressSaving] = useState(false);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [addressNotice, setAddressNotice] = useState<string | null>(null);
+  const [orderCounts, setOrderCounts] = useState({ pending: 0, completed: 0, cancelled: 0 });
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -176,7 +201,14 @@ export function CustomerDashboard({
     setCity(savedAddress.city);
     setProvince(savedAddress.province);
 
-    const [cartIdResult, ordersResult] = await Promise.all([
+    const [
+      cartIdResult,
+      ordersResult,
+      addressesResult,
+      pendingCountResult,
+      completedCountResult,
+      cancelledCountResult,
+    ] = await Promise.all([
       supabase.rpc("get_or_create_customer_cart"),
       supabase
         .from("customer_orders")
@@ -184,7 +216,49 @@ export function CustomerDashboard({
         .eq("customer_id", customerRecord.customer_id)
         .order("order_date", { ascending: false })
         .limit(50),
+      supabase
+        .from("customer_saved_addresses")
+        .select("*")
+        .eq("user_id", userId)
+        .order("is_default", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("customer_orders")
+        .select("order_id", { count: "exact", head: true })
+        .eq("customer_id", customerRecord.customer_id)
+        .in("order_status", ["pending", "confirmed", "processing", "out_for_delivery"]),
+      supabase
+        .from("customer_orders")
+        .select("order_id", { count: "exact", head: true })
+        .eq("customer_id", customerRecord.customer_id)
+        .eq("order_status", "delivered"),
+      supabase
+        .from("customer_orders")
+        .select("order_id", { count: "exact", head: true })
+        .eq("customer_id", customerRecord.customer_id)
+        .eq("order_status", "cancelled"),
     ]);
+
+    if (addressesResult.error) {
+      setSavedAddresses([]);
+      setError(addressesResult.error.message);
+    } else {
+      setSavedAddresses(addressesResult.data ?? []);
+    }
+    const orderCountError =
+      pendingCountResult.error ??
+      completedCountResult.error ??
+      cancelledCountResult.error;
+    if (orderCountError) {
+      setError(orderCountError.message);
+      setOrderCounts({ pending: 0, completed: 0, cancelled: 0 });
+    } else {
+      setOrderCounts({
+        pending: pendingCountResult.count ?? 0,
+        completed: completedCountResult.count ?? 0,
+        cancelled: cancelledCountResult.count ?? 0,
+      });
+    }
 
     if (cartIdResult.error) {
       setError(cartIdResult.error.message);
@@ -316,6 +390,27 @@ export function CustomerDashboard({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    let active = true;
+    const path = customer?.profile_picture_path ?? null;
+    if (!path) {
+      setProfilePictureUrl(null);
+      return;
+    }
+
+    void supabase.storage
+      .from("customer-profile-pictures")
+      .createSignedUrl(path, 60 * 60)
+      .then(({ data, error: signedUrlError }) => {
+        if (!active) return;
+        setProfilePictureUrl(signedUrlError ? null : data?.signedUrl ?? null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [customer?.profile_picture_path, supabase]);
 
   const filteredProducts = products.filter((product) => {
     const query = search.trim().toLowerCase();
@@ -484,10 +579,11 @@ export function CustomerDashboard({
       setProfileError("Enter your full name.");
       return;
     }
-    if (profilePhone.replace(/\\D/g, "").length < 7) {
+    if (profilePhone.replace(/\D/g, "").length < 7) {
       setProfileError("Enter a valid contact number.");
       return;
     }
+
     const addressParts = profileAddress
       .split(",")
       .map((part) => part.trim())
@@ -504,41 +600,277 @@ export function CustomerDashboard({
       return;
     }
 
-    setProfileSaving(true);
-    const { data, error: updateError } = await supabase
-      .from("customers")
-      .update({
-        customer_name: profileName.trim(),
-        contact_number: profilePhone.trim(),
-        address: profileAddress.trim(),
-      })
-      .eq("customer_id", customer.customer_id)
-      .eq("user_id", userId)
-      .select("*")
-      .maybeSingle();
-
-    if (updateError || !data) {
-      setProfileError(
-        updateError?.message ?? "Your profile could not be updated. Please try again.",
-      );
-      setProfileSaving(false);
+    const imageError = validateCustomerProfilePicture(profilePictureFile);
+    if (imageError || profilePictureError) {
+      setProfileError(imageError ?? profilePictureError ?? "Choose a valid profile picture.");
       return;
     }
 
-    setCustomer(data);
-    setProfileName(data.customer_name);
-    setProfilePhone(data.contact_number ?? "");
-    setProfileAddress(data.address);
-    setRecipientName(data.customer_name);
-    setContactNumber(data.contact_number ?? "");
-    const savedAddress = splitSavedAddress(data.address);
-    setAddressLine(savedAddress.addressLine);
-    setCity(savedAddress.city);
-    setProvince(savedAddress.province);
-    setProfileNotice("Your profile and default delivery information have been saved.");
-    setProfileSaving(false);
+    setProfileSaving(true);
+    let uploadedPicturePath: string | null = null;
+    const oldPicturePath = customer.profile_picture_path ?? null;
+
+    try {
+      if (profilePictureFile) {
+        uploadedPicturePath = await uploadCustomerProfilePicture(supabase, userId, profilePictureFile);
+      }
+
+      const updates: {
+        customer_name: string;
+        contact_number: string;
+        address: string;
+        profile_picture_path?: string | null;
+      } = {
+        customer_name: profileName.trim(),
+        contact_number: profilePhone.trim(),
+        address: profileAddress.trim(),
+      };
+      if (uploadedPicturePath) updates.profile_picture_path = uploadedPicturePath;
+      else if (removeProfilePicture) updates.profile_picture_path = null;
+
+      const { data, error: updateError } = await supabase
+        .from("customers")
+        .update(updates)
+        .eq("customer_id", customer.customer_id)
+        .eq("user_id", userId)
+        .select("*")
+        .maybeSingle();
+
+      if (updateError || !data) {
+        throw new Error(updateError?.message ?? "Your profile could not be updated. Please try again.");
+      }
+
+      const defaultSavedAddress = savedAddresses.find((address) => address.is_default);
+      const parsedAddress = splitSavedAddress(profileAddress.trim());
+      const syncedAddress = {
+        recipient_name: profileName.trim(),
+        contact_number: profilePhone.trim(),
+        address_line: parsedAddress.addressLine,
+        city: parsedAddress.city,
+        province: parsedAddress.province,
+        updated_at: new Date().toISOString(),
+      };
+
+      let addressSyncError: string | null = null;
+      if (defaultSavedAddress) {
+        const { error: syncError } = await supabase
+          .from("customer_saved_addresses")
+          .update(syncedAddress)
+          .eq("address_id", defaultSavedAddress.address_id)
+          .eq("user_id", userId);
+        addressSyncError = syncError?.message ?? null;
+      } else {
+        const { data: insertedAddress, error: insertAddressError } = await supabase
+          .from("customer_saved_addresses")
+          .insert({ user_id: userId, label: "Home", ...syncedAddress, is_default: false })
+          .select("address_id")
+          .maybeSingle();
+        if (insertAddressError || !insertedAddress) {
+          addressSyncError = insertAddressError?.message ?? "The default saved address could not be created.";
+        } else {
+          const { error: defaultError } = await supabase.rpc("set_default_customer_address", {
+            p_address_id: insertedAddress.address_id,
+          });
+          addressSyncError = defaultError?.message ?? null;
+        }
+      }
+
+      let pictureCleanupWarning: string | null = null;
+      if ((uploadedPicturePath || removeProfilePicture) && oldPicturePath) {
+        const { error: removalError } = await supabase.storage
+          .from("customer-profile-pictures")
+          .remove([oldPicturePath]);
+        if (removalError) {
+          pictureCleanupWarning = "Your profile was saved, but the previous profile picture could not be removed.";
+        }
+      }
+
+      setCustomer(data);
+      setProfileName(data.customer_name);
+      setProfilePhone(data.contact_number ?? "");
+      setProfileAddress(data.address);
+      setRecipientName(data.customer_name);
+      setContactNumber(data.contact_number ?? "");
+      const savedAddress = splitSavedAddress(data.address);
+      setAddressLine(savedAddress.addressLine);
+      setCity(savedAddress.city);
+      setProvince(savedAddress.province);
+      setProfilePictureFile(null);
+      setProfilePictureError(null);
+      setRemoveProfilePicture(false);
+      setIsEditingProfile(false);
+
+      if (addressSyncError) {
+        setProfileError(`Your profile was saved, but your default saved address could not be synchronized: ${addressSyncError}`);
+      } else {
+        setProfileNotice(pictureCleanupWarning ?? "Your profile and default delivery information have been saved.");
+      }
+      await loadData();
+    } catch (caughtError: unknown) {
+      if (uploadedPicturePath) {
+        await supabase.storage.from("customer-profile-pictures").remove([uploadedPicturePath]);
+      }
+      setProfileError(caughtError instanceof Error ? caughtError.message : "Your profile could not be updated. Please try again.");
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
+  const cancelProfileEdit = () => {
+    setProfileName(customer?.customer_name ?? "");
+    setProfilePhone(customer?.contact_number ?? "");
+    setProfileAddress(customer?.address ?? "");
+    setProfilePictureFile(null);
+    setProfilePictureError(null);
+    setRemoveProfilePicture(false);
+    setProfileError(null);
+    setIsEditingProfile(false);
+  };
+
+  const openAddressForm = (address?: SavedDeliveryAddress) => {
+    setAddressError(null);
+    setAddressNotice(null);
+    setEditingAddressId(address?.address_id ?? null);
+    setAddressLabel(address?.label ?? "Home");
+    setAddressRecipientName(address?.recipient_name ?? customer?.customer_name ?? "");
+    setAddressContactNumber(address?.contact_number ?? customer?.contact_number ?? "");
+    setAddressStreet(address?.address_line ?? "");
+    setAddressCity(address?.city ?? "");
+    setAddressProvince(address?.province ?? "");
+    setAddressIsDefault(address?.is_default ?? savedAddresses.length === 0);
+    setAddressFormOpen(true);
+  };
+
+  const saveSavedAddress = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAddressError(null);
+    setAddressNotice(null);
+
+    if (!addressLabel.trim() || addressLabel.trim().length > 40) {
+      setAddressError("Enter an address label between 1 and 40 characters.");
+      return;
+    }
+    if (addressRecipientName.trim().length < 2) {
+      setAddressError("Enter the recipient's full name.");
+      return;
+    }
+    if (addressContactNumber.replace(/\D/g, "").length < 7) {
+      setAddressError("Enter a valid contact number.");
+      return;
+    }
+    if (addressStreet.trim().length < 5 || addressCity.trim().length < 2 || addressProvince.trim().length < 2) {
+      setAddressError("Complete the street or barangay, city or municipality, and province.");
+      return;
+    }
+
+    setAddressSaving(true);
+    const addressValues = {
+      label: addressLabel.trim(),
+      recipient_name: addressRecipientName.trim(),
+      contact_number: addressContactNumber.trim(),
+      address_line: addressStreet.trim(),
+      city: addressCity.trim(),
+      province: addressProvince.trim(),
+      updated_at: new Date().toISOString(),
+    };
+
+    let addressId: string | null = null;
+    if (editingAddressId) {
+      const { data, error: updateError } = await supabase
+        .from("customer_saved_addresses")
+        .update(addressValues)
+        .eq("address_id", editingAddressId)
+        .eq("user_id", userId)
+        .select("address_id")
+        .maybeSingle();
+      if (updateError || !data) {
+        setAddressError(updateError?.message ?? "The address could not be updated.");
+        setAddressSaving(false);
+        return;
+      }
+      addressId = data.address_id;
+    } else {
+      const { data, error: insertError } = await supabase
+        .from("customer_saved_addresses")
+        .insert({ user_id: userId, ...addressValues, is_default: false })
+        .select("address_id")
+        .maybeSingle();
+      if (insertError || !data) {
+        setAddressError(insertError?.message ?? "The address could not be saved.");
+        setAddressSaving(false);
+        return;
+      }
+      addressId = data.address_id;
+    }
+
+    if (addressId && (addressIsDefault || savedAddresses.length === 0)) {
+      const { error: defaultError } = await supabase.rpc("set_default_customer_address", {
+        p_address_id: addressId,
+      });
+      if (defaultError) {
+        setAddressError(`The address was saved, but could not be set as default: ${defaultError.message}`);
+        setAddressSaving(false);
+        await loadData();
+        return;
+      }
+    }
+
+    setAddressFormOpen(false);
+    setEditingAddressId(null);
+    setAddressNotice(editingAddressId ? "Saved address updated." : "Saved address added.");
+    await loadData();
+    setAddressSaving(false);
+  };
+
+  const setDefaultAddress = async (addressId: string) => {
+    setAddressSaving(true);
+    setAddressError(null);
+    setAddressNotice(null);
+    const { error: defaultError } = await supabase.rpc("set_default_customer_address", {
+      p_address_id: addressId,
+    });
+    if (defaultError) setAddressError(defaultError.message);
+    else {
+      setAddressNotice("Default delivery address updated.");
+      await loadData();
+    }
+    setAddressSaving(false);
+  };
+
+  const deleteSavedAddress = async (address: SavedDeliveryAddress) => {
+    if (!window.confirm(`Delete the saved address labeled "${address.label}"?`)) return;
+    setAddressSaving(true);
+    setAddressError(null);
+    setAddressNotice(null);
+
+    const { error: deleteError } = await supabase
+      .from("customer_saved_addresses")
+      .delete()
+      .eq("address_id", address.address_id)
+      .eq("user_id", userId);
+
+    if (deleteError) {
+      setAddressError(deleteError.message);
+      setAddressSaving(false);
+      return;
+    }
+
+    if (address.is_default) {
+      const nextAddress = savedAddresses.find((item) => item.address_id !== address.address_id);
+      if (nextAddress) {
+        const { error: defaultError } = await supabase.rpc("set_default_customer_address", {
+          p_address_id: nextAddress.address_id,
+        });
+        if (defaultError) setAddressError(defaultError.message);
+      } else {
+        await supabase.from("customers").update({ address: "" }).eq("user_id", userId);
+      }
+    }
+
+    setAddressNotice("Saved address deleted.");
+    await loadData();
+    setAddressSaving(false);
+  };
   const selectedOrder =
     orders.find((order) => order.order_id === selectedOrderId) ??
     orders.find((order) => deliveries.some((delivery) => delivery.order_id === order.order_id)) ??
@@ -1473,98 +1805,249 @@ export function CustomerDashboard({
     );
   };
 
-  const renderAccount = () => (
-    <section className="space-y-4">
-      <SectionHeading
-        title="My account"
-        description="Keep your contact and default delivery information up to date."
-      />
+  const renderAccount = () => {
+    const recentOrders = orders.slice(0, 5);
 
-      {profileError ? <Notice message={profileError} /> : null}
-      {profileNotice ? <Notice message={profileNotice} tone="success" /> : null}
+    return (
+      <section className="space-y-5">
+        <SectionHeading title="My account" description="Manage your profile, saved delivery addresses, and recent orders." />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(16rem,0.75fr)]">
-        <form
-          onSubmit={saveCustomerProfile}
-          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
-        >
-          <h3 className="text-lg font-semibold">Profile and delivery information</h3>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block min-w-0 space-y-1.5">
-              <span className="text-sm font-medium">Full name <span className="text-destructive">*</span></span>
-              <input
-                className={fieldClass}
-                value={profileName}
-                onChange={(event) => setProfileName(event.target.value)}
-                autoComplete="name"
-                maxLength={120}
-                required
+        {profileError ? <Notice message={profileError} /> : null}
+        {profileNotice ? <Notice message={profileNotice} tone="success" /> : null}
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            { label: "Pending orders", count: orderCounts.pending, detail: "Awaiting completion" },
+            { label: "Completed orders", count: orderCounts.completed, detail: "Successfully delivered" },
+            { label: "Cancelled orders", count: orderCounts.cancelled, detail: "Cancelled orders" },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl border border-border bg-card p-4">
+              <p className="text-sm text-muted-foreground">{item.label}</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{item.count}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+
+        <section className="rounded-xl border border-border bg-card p-4 sm:p-6">
+          {!isEditingProfile ? (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <CustomerProfilePictureField
+                imageUrl={profilePictureUrl}
+                selectedFile={null}
+                validationError={null}
+                editing={false}
+                removeCurrent={false}
+                onFileChange={() => undefined}
+                onValidationError={() => undefined}
+                onRemoveCurrent={() => undefined}
+                className="sm:w-64"
               />
-            </label>
-            <label className="block min-w-0 space-y-1.5">
-              <span className="text-sm font-medium">Email address</span>
-              <input
-                className={fieldClass + " bg-muted/50 text-muted-foreground"}
-                type="email"
-                value={profileEmail}
-                readOnly
-                aria-describedby="profile-email-help"
+              <div className="min-w-0 flex-1 space-y-3">
+                <div>
+                  <h3 className="text-lg font-semibold">Profile information</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">Your account details and default delivery information.</p>
+                </div>
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Full name</dt>
+                    <dd className="mt-1 break-words text-sm font-medium">{customer?.customer_name || "Not provided"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Email address</dt>
+                    <dd className="mt-1 break-all text-sm font-medium">{profileEmail || "Not available"}</dd>
+                    <p className="mt-1 text-xs text-muted-foreground">Managed by account security.</p>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Phone number</dt>
+                    <dd className="mt-1 text-sm font-medium">{customer?.contact_number || "Not provided"}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs text-muted-foreground">Default delivery information</dt>
+                    <dd className="mt-1 break-words text-sm font-medium">{customer?.address || "No default delivery address saved."}</dd>
+                  </div>
+                </dl>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button type="button" className={buttonClass} onClick={() => {
+                    setProfileError(null);
+                    setProfileNotice(null);
+                    setIsEditingProfile(true);
+                  }}>
+                    Edit Profile
+                  </button>
+                  <Link href="/auth/forgot-password" className={secondaryButtonClass}>Change password</Link>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={saveCustomerProfile} className="space-y-5">
+              <div>
+                <h3 className="text-lg font-semibold">Edit profile</h3>
+                <p className="mt-1 text-sm text-muted-foreground">Update your contact information and default delivery details.</p>
+              </div>
+              <CustomerProfilePictureField
+                imageUrl={profilePictureUrl}
+                selectedFile={profilePictureFile}
+                validationError={profilePictureError}
+                editing
+                removeCurrent={removeProfilePicture}
+                onFileChange={(file) => {
+                  setProfilePictureFile(file);
+                  if (file) setRemoveProfilePicture(false);
+                }}
+                onValidationError={setProfilePictureError}
+                onRemoveCurrent={() => setRemoveProfilePicture((value) => !value)}
+                className="max-w-2xl"
               />
-              <span id="profile-email-help" className="block text-xs text-muted-foreground">
-                Your sign-in email is managed by account security.
-              </span>
-            </label>
-            <label className="block min-w-0 space-y-1.5">
-              <span className="text-sm font-medium">Phone number <span className="text-destructive">*</span></span>
-              <input
-                className={fieldClass}
-                type="tel"
-                value={profilePhone}
-                onChange={(event) => setProfilePhone(event.target.value)}
-                autoComplete="tel"
-                maxLength={30}
-                required
-              />
-            </label>
-            <label className="block min-w-0 space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium">Default delivery address <span className="text-destructive">*</span></span>
-              <textarea
-                className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                placeholder="Street or barangay, city or municipality, province"
-                value={profileAddress}
-                onChange={(event) => setProfileAddress(event.target.value)}
-                autoComplete="street-address"
-                maxLength={500}
-                required
-              />
-              <span className="block text-xs text-muted-foreground">
-                Include the street or barangay, city or municipality, and province, separated by commas.
-              </span>
-            </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block min-w-0 space-y-1.5">
+                  <span className="text-sm font-medium">Full name <span className="text-destructive">*</span></span>
+                  <input className={fieldClass} value={profileName} onChange={(event) => setProfileName(event.target.value)} autoComplete="name" maxLength={120} required />
+                </label>
+                <label className="block min-w-0 space-y-1.5">
+                  <span className="text-sm font-medium">Email address</span>
+                  <input className={fieldClass + " bg-muted/50 text-muted-foreground"} type="email" value={profileEmail} readOnly aria-describedby="profile-email-help" />
+                  <span id="profile-email-help" className="block text-xs text-muted-foreground">Your sign-in email is managed by account security.</span>
+                </label>
+                <label className="block min-w-0 space-y-1.5">
+                  <span className="text-sm font-medium">Phone number <span className="text-destructive">*</span></span>
+                  <input className={fieldClass} type="tel" value={profilePhone} onChange={(event) => setProfilePhone(event.target.value)} autoComplete="tel" maxLength={30} required />
+                </label>
+                <label className="block min-w-0 space-y-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium">Default delivery information <span className="text-destructive">*</span></span>
+                  <textarea className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="Street or barangay, city or municipality, province" value={profileAddress} onChange={(event) => setProfileAddress(event.target.value)} autoComplete="street-address" maxLength={500} required />
+                  <span className="block text-xs text-muted-foreground">Include the street or barangay, city or municipality, and province, separated by commas.</span>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="submit" className={buttonClass} disabled={profileSaving}>{profileSaving ? "Saving changes..." : "Save Profile"}</button>
+                <button type="button" className={secondaryButtonClass} disabled={profileSaving} onClick={cancelProfileEdit}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-lg font-semibold">Saved delivery addresses</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Keep several delivery locations and choose one as your default.</p>
+            </div>
+            <button type="button" className={buttonClass} onClick={() => openAddressForm()} disabled={addressSaving}>Add address</button>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className={buttonClass} disabled={profileSaving}>
-              {profileSaving ? "Saving changes..." : "Save changes"}
-            </button>
-            <p className="text-xs text-muted-foreground">
-              Your information is used for order and delivery records.
-            </p>
-          </div>
-        </form>
 
-        <aside className="h-fit space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+          {addressError ? <Notice message={addressError} /> : null}
+          {addressNotice ? <Notice message={addressNotice} tone="success" /> : null}
+
+          {addressFormOpen ? (
+            <form onSubmit={saveSavedAddress} className="space-y-4 rounded-lg border border-border bg-muted/20 p-3 sm:p-4">
+              <h4 className="font-semibold">{editingAddressId ? "Edit saved address" : "Add saved address"}</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Address label</span>
+                  <select className={fieldClass} value={addressLabel} onChange={(event) => setAddressLabel(event.target.value)}>
+                    <option>Home</option><option>School</option><option>Office</option><option>Other</option>
+                  </select>
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Recipient name</span>
+                  <input className={fieldClass} value={addressRecipientName} onChange={(event) => setAddressRecipientName(event.target.value)} maxLength={120} required />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Contact number</span>
+                  <input className={fieldClass} type="tel" value={addressContactNumber} onChange={(event) => setAddressContactNumber(event.target.value)} maxLength={30} required />
+                </label>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium">Street / Barangay</span>
+                  <input className={fieldClass} value={addressStreet} onChange={(event) => setAddressStreet(event.target.value)} maxLength={250} required />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">City / Municipality</span>
+                  <input className={fieldClass} value={addressCity} onChange={(event) => setAddressCity(event.target.value)} maxLength={100} required />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm font-medium">Province</span>
+                  <input className={fieldClass} value={addressProvince} onChange={(event) => setAddressProvince(event.target.value)} maxLength={100} required />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={addressIsDefault} onChange={(event) => setAddressIsDefault(event.target.checked)} className="size-4 rounded border-input" />
+                Set as my default delivery address
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className={buttonClass} disabled={addressSaving}>{addressSaving ? "Saving address..." : "Save address"}</button>
+                <button type="button" className={secondaryButtonClass} disabled={addressSaving} onClick={() => setAddressFormOpen(false)}>Cancel</button>
+              </div>
+            </form>
+          ) : null}
+
+          {savedAddresses.length === 0 ? (
+            <EmptyState>No saved delivery addresses yet. Add one to make future checkouts easier.</EmptyState>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {savedAddresses.map((address) => (
+                <article key={address.address_id} className="min-w-0 rounded-lg border border-border p-3 sm:p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-semibold">{address.label}</h4>
+                    {address.is_default ? <StatusBadge status="default" /> : null}
+                  </div>
+                  <p className="mt-2 break-words text-sm font-medium">{address.recipient_name}</p>
+                  <p className="text-sm text-muted-foreground">{address.contact_number}</p>
+                  <p className="mt-2 break-words text-sm text-muted-foreground">{address.address_line}, {address.city}, {address.province}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {!address.is_default ? <button type="button" className={secondaryButtonClass} disabled={addressSaving} onClick={() => void setDefaultAddress(address.address_id)}>Set as default</button> : null}
+                    <button type="button" className={secondaryButtonClass} disabled={addressSaving} onClick={() => openAddressForm(address)}>Edit</button>
+                    <button type="button" className={secondaryButtonClass + " text-destructive"} disabled={addressSaving} onClick={() => void deleteSavedAddress(address)}>Delete</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-lg font-semibold">Recent orders</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Your five most recent orders and their latest status.</p>
+            </div>
+            <button type="button" className={secondaryButtonClass} onClick={() => setView("orders")}>View all orders</button>
+          </div>
+          {loading ? <EmptyState>Loading recent orders...</EmptyState> : recentOrders.length === 0 ? (
+            <EmptyState>You have not placed an order yet.</EmptyState>
+          ) : (
+            <div className="divide-y divide-border">
+              {recentOrders.map((order) => (
+                <div key={order.order_id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-semibold">Order #{order.order_no}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Placed {formatDate(order.order_date)}</p>
+                    <div className="mt-2"><StatusBadge status={order.order_status} /></div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <strong className="tabular-nums">{formatCurrency(order.total_amount)}</strong>
+                    <button type="button" className={secondaryButtonClass} onClick={() => {
+                      setSelectedOrderId(order.order_id);
+                      setView("orderDetail");
+                    }}>View details</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <aside className="rounded-xl border border-border bg-card p-4 sm:p-6">
           <h3 className="text-lg font-semibold">Account security</h3>
-          <div className="space-y-1 text-sm text-muted-foreground">
+          <div className="mt-2 space-y-1 text-sm text-muted-foreground">
             <p>Role: Customer</p>
-            <p>Your account can access only your own orders, profile, and delivery information.</p>
+            <p>Your account can access only your own profile, saved addresses, and orders.</p>
           </div>
-          <Link href="/auth/forgot-password" className={secondaryButtonClass}>
-            Change password
-          </Link>
+          <Link href="/auth/forgot-password" className={secondaryButtonClass + " mt-4"}>Change password</Link>
         </aside>
-      </div>
-    </section>
-  );
+      </section>
+    );
+  };
 
 
   return (
