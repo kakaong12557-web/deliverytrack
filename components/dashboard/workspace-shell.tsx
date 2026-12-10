@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   BarChart3,
@@ -17,6 +18,7 @@ import {
   Users,
   Warehouse,
   X,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +35,7 @@ type WorkspaceRole = "admin" | "customer" | "delivery";
 type WorkspaceShellProps = {
   role: WorkspaceRole;
   displayName: string;
+  profileImageUrl?: string | null;
   activeItem: string;
   items: WorkspaceNavigationItem[];
   onNavigate: (id: string) => void;
@@ -53,6 +56,45 @@ const navigationIcons: Record<string, LucideIcon> = {
   reports: BarChart3,
   cart: ShoppingCart,
 };
+
+function CustomerAvatar({
+  imageUrl,
+  name,
+  size = "size-9",
+}: {
+  imageUrl?: string | null;
+  name: string;
+  size?: string;
+}) {
+  const initials = name
+    .trim()
+    .split(/\\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "C";
+
+  return (
+    <span
+      role="img"
+      aria-label={imageUrl ? `${name} profile picture` : `${name} account avatar`}
+      className={`relative inline-flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d8bc98] bg-[#f5eadb] text-xs font-semibold text-[#69513b] shadow-sm ring-2 ring-[#d8bc98]/80 ring-offset-2 ring-offset-card`}
+    >
+      {imageUrl ? (
+        <Image
+          src={imageUrl}
+          alt=""
+          fill
+          unoptimized
+          sizes="40px"
+          className="rounded-full object-cover object-center"
+        />
+      ) : (
+        <span aria-hidden="true">{initials}</span>
+      )}
+    </span>
+  );
+}
 
 function roleLabel(role: WorkspaceRole) {
   switch (role) {
@@ -121,6 +163,7 @@ function NavButton({
 export function WorkspaceShell({
   role,
   displayName,
+  profileImageUrl,
   activeItem,
   items,
   onNavigate,
@@ -167,16 +210,19 @@ export function WorkspaceShell({
               <LogoutButton />
             </div>
 
-            <button
-              type="button"
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-              aria-expanded={mobileMenuOpen}
-              aria-controls="customer-mobile-menu"
-              onClick={() => setMobileMenuOpen((open) => !open)}
-            >
-              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-              <span>{mobileMenuOpen ? "Close" : "Menu"}</span>
-            </button>
+            <div className="flex items-center gap-3 md:hidden">
+              <CustomerAvatar imageUrl={profileImageUrl} name={displayName} size="size-8" />
+              <button
+                type="button"
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={mobileMenuOpen}
+                aria-controls="customer-mobile-menu"
+                onClick={() => setMobileMenuOpen((open) => !open)}
+              >
+                {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+                <span>{mobileMenuOpen ? "Close" : "Menu"}</span>
+              </button>
+            </div>
           </div>
 
           {mobileMenuOpen ? (
@@ -194,7 +240,10 @@ export function WorkspaceShell({
                 ))}
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-                <span className="truncate text-sm text-muted-foreground">{displayName}</span>
+                <div className="flex min-w-0 items-center gap-3">
+                  <CustomerAvatar imageUrl={profileImageUrl} name={displayName} size="size-8" />
+                  <span className="truncate text-sm text-muted-foreground">{displayName}</span>
+                </div>
                 <div className="flex items-center gap-2">
                   <ThemeSwitcher />
                   <LogoutButton />

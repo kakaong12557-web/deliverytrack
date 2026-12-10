@@ -133,7 +133,7 @@ export function CustomerProfilePictureField({
     <div className={`min-w-0 space-y-2 ${className}`}>
       <p className="text-sm font-medium">Profile picture (optional)</p>
       <div className="flex flex-col gap-3 rounded-xl border border-dashed border-input bg-background p-3 sm:flex-row sm:items-center">
-        <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted">
+        <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d8bc98] bg-muted shadow-sm ring-2 ring-[#d8bc98]/80 ring-offset-2 ring-offset-card">
           {shownImage ? (
             <Image
               src={shownImage}
@@ -141,7 +141,7 @@ export function CustomerProfilePictureField({
               fill
               unoptimized
               sizes="80px"
-              className="object-cover"
+              className="rounded-full object-cover object-center"
             />
           ) : (
             <UserRound className="size-9 text-muted-foreground" aria-hidden="true" />

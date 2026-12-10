@@ -2054,6 +2054,7 @@ export function CustomerDashboard({
     <WorkspaceShell
       role="customer"
       displayName={customer?.customer_name ?? displayName}
+      profileImageUrl={profilePictureUrl}
       activeItem={activeNavigationItem}
       items={navigationItems}
       onNavigate={(nextView) => {
