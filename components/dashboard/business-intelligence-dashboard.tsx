@@ -103,7 +103,15 @@ type BIOrderDetail = {
 };
 type BIProduct = { product_id: string; product_name: string; category_id: string | null };
 type BICategory = { category_id: string; category_name: string };
-type BICustomer = { customer_id: string; customer_name: string };
+type BICustomer = { customer_id: string; customer_name: string; contact_number: string | null };
+type BIDelivery = {
+  delivery_id: string;
+  order_id: string;
+  delivery_address: string;
+  delivery_date: string | null;
+  tracking_number: string;
+  delivery_status: string;
+};
 type BIPayment = {
   payment_id: string;
   order_id: string;
@@ -130,6 +138,7 @@ type SalesLine = {
 type OrderBundle = {
   order: BIOrder;
   customer: BICustomer | undefined;
+  delivery: BIDelivery | null;
   lines: Array<BIOrderDetail & { product: BIProduct | undefined }>;
   payments: BIPayment[];
   paymentStatus: string;
@@ -385,7 +394,7 @@ async function loadOrderBundle(
       ? supabase.from("products").select("product_id,product_name,category_id").in("product_id", productIds)
       : Promise.resolve({ data: [], error: null }),
     customerIds.length
-      ? supabase.from("customers").select("customer_id,customer_name").in("customer_id", customerIds)
+      ? supabase.from("customers").select("customer_id,customer_name,contact_number").in("customer_id", customerIds)
       : Promise.resolve({ data: [], error: null }),
     supabase.from("product_categories").select("category_id,category_name").order("category_name"),
     loadPaymentsForOrders(supabase, ids),
@@ -393,6 +402,16 @@ async function loadOrderBundle(
 
   const fetchError = productResults.error ?? customerResults.error ?? categories.error;
   if (fetchError) throw new Error(fetchError.message);
+
+  const deliveryRows: BIDelivery[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const deliveryResult = await supabase
+      .from("deliveries")
+      .select("delivery_id,order_id,delivery_address,delivery_date,tracking_number,delivery_status")
+      .in("order_id", ids.slice(i, i + 100));
+    if (deliveryResult.error) throw new Error(deliveryResult.error.message);
+    deliveryRows.push(...((deliveryResult.data ?? []) as BIDelivery[]));
+  }
 
   const productMap = new Map(
     ((productResults.data ?? []) as BIProduct[]).map((product) => [product.product_id, product]),
@@ -407,6 +426,7 @@ async function loadOrderBundle(
     current.push(line);
     detailMap.set(line.order_id, current);
   }
+  const deliveryMap = new Map(deliveryRows.map((delivery) => [delivery.order_id, delivery]));
   const paymentMap = new Map<string, BIPayment[]>();
   for (const payment of payments) {
     const current = paymentMap.get(payment.order_id) ?? [];
@@ -440,6 +460,7 @@ async function loadOrderBundle(
     return {
       order,
       customer: customerMap.get(order.customer_id),
+      delivery: deliveryMap.get(order.order_id) ?? null,
       lines: (detailMap.get(order.order_id) ?? []).map((line) => ({
         ...line,
         product: productMap.get(line.product_id),
@@ -1280,6 +1301,7 @@ export function BusinessIntelligenceDashboard({
               <div><p className="text-xs text-[#8a7865]">Order ID</p><strong className="break-all">{salesDetail.order.order_id}</strong></div>
               <div><p className="text-xs text-[#8a7865]">Product</p><strong>{salesDetail.product?.product_name ?? "Product"}</strong></div>
               <div><p className="text-xs text-[#8a7865]">Category</p><strong>{salesDetail.categoryName}</strong></div>
+              <div><p className="text-xs text-[#8a7865]">Customer contact</p><strong>{salesDetail.customer?.contact_number ?? "Not provided"}</strong></div>
               <div><p className="text-xs text-[#8a7865]">Quantity</p><strong>{line.quantity}</strong></div>
               <div><p className="text-xs text-[#8a7865]">Unit price</p><strong>{formatCurrency(Number(line.unit_price))}</strong></div>
               <div><p className="text-xs text-[#8a7865]">Subtotal</p><strong>{formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))}</strong></div>
@@ -1317,6 +1339,7 @@ export function BusinessIntelligenceDashboard({
             {[
               ["Payment transaction ID", payment.payment_id],
               ["Customer", selectedPaymentDetail.customer?.customer_name ?? "Customer"],
+              ["Customer contact", selectedPaymentDetail.customer?.contact_number ?? "Not provided"],
               ["Related order", "Order #" + (selectedPaymentDetail.order?.order_no ?? "Unknown")],
               ["Amount collected", formatCurrency(Number(payment.amount))],
               ["Payment method", payment.payment_method.replaceAll("_", " ")],
@@ -1352,6 +1375,27 @@ export function BusinessIntelligenceDashboard({
               <div><p className="text-xs text-muted-foreground">Refunds</p><strong>{formatCurrency(orderDetail.totalRefunded)}</strong></div>
               <div><p className="text-xs text-muted-foreground">Balance</p><strong>{formatCurrency(orderDetail.balance)}</strong></div>
             </div>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4">
+            <h4 className="font-semibold">Delivery information</h4>
+            {orderDetail.delivery ? (
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                {[
+                  ["Tracking number", orderDetail.delivery.tracking_number],
+                  ["Delivery status", paymentStatusLabel(orderDetail.delivery.delivery_status)],
+                  ["Scheduled delivery", orderDetail.delivery.delivery_date ? formatDate(orderDetail.delivery.delivery_date) : "Not scheduled"],
+                  ["Delivery address", orderDetail.delivery.delivery_address],
+                  ["Customer contact", orderDetail.customer?.contact_number ?? "Not provided"],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">No delivery assignment has been created for this order.</p>
+            )}
           </div>
           <div className="overflow-x-auto rounded-xl border border-border">
             <table className="w-full min-w-[520px] text-left text-sm">
