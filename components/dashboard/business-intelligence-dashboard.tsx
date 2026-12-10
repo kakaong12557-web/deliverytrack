@@ -241,6 +241,64 @@ function manilaEndExclusive(value: string): string {
   return new Date(dateShift(value, 1) + "T00:00:00+08:00").toISOString();
 }
 
+type TrendGrouping = "day" | "week" | "month";
+type TrendPoint = {
+  label: string;
+  startDate: string;
+  endDate: string;
+  value: number;
+  count: number;
+};
+
+function groupDailyTrend(
+  points: Array<{ date: string; value: number; count: number }>,
+  range: DateRange,
+  grouping: TrendGrouping,
+): TrendPoint[] {
+  const grouped = new Map<string, TrendPoint>();
+
+  for (const point of points) {
+    let startDate = point.date;
+    let endDate = point.date;
+    let label = point.date.slice(5);
+
+    if (grouping === "week") {
+      const weekday = new Date(point.date + "T12:00:00Z").getUTCDay();
+      const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+      startDate = dateShift(point.date, mondayOffset);
+      endDate = dateShift(startDate, 6);
+      label = "Week of " + startDate.slice(5);
+    } else if (grouping === "month") {
+      startDate = point.date.slice(0, 7) + "-01";
+      const dateParts = startDate.split("-").map(Number);
+      endDate = new Date(Date.UTC(dateParts[0], dateParts[1], 0)).toISOString().slice(0, 10);
+      label = new Intl.DateTimeFormat("en-PH", {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      }).format(new Date(startDate + "T12:00:00Z"));
+    }
+
+    const clippedStart = startDate < range.startDate ? range.startDate : startDate;
+    const clippedEnd = endDate > range.endDate ? range.endDate : endDate;
+    const existing = grouped.get(startDate);
+    if (existing) {
+      existing.value += point.value;
+      existing.count += point.count;
+    } else {
+      grouped.set(startDate, {
+        label,
+        startDate: clippedStart,
+        endDate: clippedEnd,
+        value: point.value,
+        count: point.count,
+      });
+    }
+  }
+
+  return Array.from(grouped.values()).sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
 type PageResult<T> = { data: T[] | null; error: { message: string } | null };
 
 async function fetchAllPages<T>(
@@ -765,6 +823,7 @@ export function BusinessIntelligenceDashboard({
   const [sortBy, setSortBy] = useState("date_desc");
   const [page, setPage] = useState(0);
   const [preset, setPreset] = useState<RangePreset>("last30Days");
+  const [trendGrouping, setTrendGrouping] = useState<TrendGrouping>("day");
   const [toast, setToast] = useState<{ message: string; tone: "success" | "warning" | "error" } | null>(null);
   const [liveStatus, setLiveStatus] = useState<"connecting" | "live" | "fallback">("connecting");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1403,6 +1462,34 @@ export function BusinessIntelligenceDashboard({
     ? range.startDate
     : range.startDate + " – " + range.endDate;
 
+  const salesTrend = groupDailyTrend(
+    (report?.daily_delivered_sales ?? []).map((item) => ({
+      date: item.date,
+      value: Number(item.sales_value),
+      count: Number(item.transaction_count),
+    })),
+    range,
+    trendGrouping,
+  );
+  const orderTrend = groupDailyTrend(
+    (report?.daily_order_values ?? []).map((item) => ({
+      date: item.date,
+      value: Number(item.order_value),
+      count: Number(item.order_count),
+    })),
+    range,
+    trendGrouping,
+  );
+  const collectionsTrend = groupDailyTrend(
+    (paymentReport?.daily_collections ?? []).map((item) => ({
+      date: item.date,
+      value: Number(item.amount_collected),
+      count: Number(item.payment_count),
+    })),
+    range,
+    trendGrouping,
+  );
+
   const closeDrawer = () => {
     setDrawerMetric(null);
     setDrawerPath([]);
@@ -1506,26 +1593,55 @@ export function BusinessIntelligenceDashboard({
         </div>
       )}
 
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ead9c5] bg-white px-4 py-3">
+        <div>
+          <p className="text-sm font-semibold text-[#382515]">Trend interval</p>
+          <p className="text-xs text-[#8a7865]">Applies to sales, order value, and collections charts.</p>
+        </div>
+        <div className="inline-flex rounded-lg border border-[#e8d7c2] bg-[#fbf7f1] p-1" role="group" aria-label="Chart trend interval">
+          {([
+            ["day", "Daily"],
+            ["week", "Weekly"],
+            ["month", "Monthly"],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={trendGrouping === value}
+              onClick={() => setTrendGrouping(value)}
+              className={
+                "min-h-9 rounded-md px-3 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none " +
+                (trendGrouping === value
+                  ? "bg-[#8a572b] text-white shadow-sm"
+                  : "text-[#73583e] hover:bg-white")
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="grid gap-4 xl:grid-cols-2">
         {renderBarChart(
           "Sales performance",
           "Recorded sales from orders currently marked delivered, by order date.",
-          (report?.daily_delivered_sales ?? []).map((item) => ({
-            label: item.date.slice(5),
-            value: Number(item.sales_value),
-            note: item.transaction_count + " transaction(s)",
-            onClick: () => void openDrawer("sales", { range: { startDate: item.date, endDate: item.date } }),
+          salesTrend.map((item) => ({
+            label: item.label,
+            value: item.value,
+            note: item.count + " transaction(s)",
+            onClick: () => void openDrawer("sales", { range: { startDate: item.startDate, endDate: item.endDate } }),
           })),
           formatCurrency,
         )}
         {renderBarChart(
           "Daily order value",
           "Submitted order totals excluding cancelled orders, by order date.",
-          (report?.daily_order_values ?? []).map((item) => ({
-            label: item.date.slice(5),
-            value: Number(item.order_value),
-            note: item.order_count + " order(s)",
-            onClick: () => void openDrawer("orderValue", { range: { startDate: item.date, endDate: item.date } }),
+          orderTrend.map((item) => ({
+            label: item.label,
+            value: item.value,
+            note: item.count + " order(s)",
+            onClick: () => void openDrawer("orderValue", { range: { startDate: item.startDate, endDate: item.endDate } }),
           })),
           formatCurrency,
           "bg-[#c18a4a]",
@@ -1547,11 +1663,11 @@ export function BusinessIntelligenceDashboard({
         {renderBarChart(
           "Collections performance",
           "Payment receipts recorded within the selected range. Refunds are not counted as collections.",
-          (paymentReport?.daily_collections ?? []).map((item) => ({
-            label: item.date.slice(5),
-            value: Number(item.amount_collected),
-            note: item.payment_count + " receipt(s)",
-            onClick: () => void openDrawer("collections", { range: { startDate: item.date, endDate: item.date } }),
+          collectionsTrend.map((item) => ({
+            label: item.label,
+            value: item.value,
+            note: item.count + " receipt(s)",
+            onClick: () => void openDrawer("collections", { range: { startDate: item.startDate, endDate: item.endDate } }),
           })),
           formatCurrency,
           "bg-[#6b8c72]",
