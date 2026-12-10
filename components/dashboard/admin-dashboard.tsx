@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
@@ -294,7 +294,10 @@ export function AdminDashboard({
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
+  const reportRequestIdRef = useRef(0);
+
   const loadReportData = useCallback(async (startDate: string, endDate: string) => {
+    const requestId = ++reportRequestIdRef.current;
     setReportLoading(true);
     setReportError(null);
 
@@ -303,49 +306,57 @@ export function AdminDashboard({
     const previousEndDate = shiftCalendarDate(startDate, -1);
     const previousStartDate = shiftCalendarDate(previousEndDate, -(periodDays - 1));
 
-    const [
-      orderReportResult,
-      paymentReportResult,
-      deliveryPerformanceResult,
-      previousOrderReportResult,
-      previousPaymentReportResult,
-    ] = await Promise.all([
-      supabase.rpc("get_admin_reporting_summary", {
-        p_start_date: startDate,
-        p_end_date: endDate,
-      }),
-      supabase.rpc("get_admin_payment_reporting_summary", {
-        p_start_date: startDate,
-        p_end_date: endDate,
-      }),
-      supabase.rpc("get_admin_delivery_performance_summary", {
-        p_start_date: startDate,
-        p_end_date: endDate,
-      }),
-      supabase.rpc("get_admin_reporting_summary", {
-        p_start_date: previousStartDate,
-        p_end_date: previousEndDate,
-      }),
-      supabase.rpc("get_admin_payment_reporting_summary", {
-        p_start_date: previousStartDate,
-        p_end_date: previousEndDate,
-      }),
-    ]);
+    try {
+      const [
+        orderReportResult,
+        paymentReportResult,
+        deliveryPerformanceResult,
+        previousOrderReportResult,
+        previousPaymentReportResult,
+      ] = await Promise.all([
+        supabase.rpc("get_admin_reporting_summary", {
+          p_start_date: startDate,
+          p_end_date: endDate,
+        }),
+        supabase.rpc("get_admin_payment_reporting_summary", {
+          p_start_date: startDate,
+          p_end_date: endDate,
+        }),
+        supabase.rpc("get_admin_delivery_performance_summary", {
+          p_start_date: startDate,
+          p_end_date: endDate,
+        }),
+        supabase.rpc("get_admin_reporting_summary", {
+          p_start_date: previousStartDate,
+          p_end_date: previousEndDate,
+        }),
+        supabase.rpc("get_admin_payment_reporting_summary", {
+          p_start_date: previousStartDate,
+          p_end_date: previousEndDate,
+        }),
+      ]);
 
-    const reportErrorMessage =
-      orderReportResult.error?.message ??
-      paymentReportResult.error?.message ??
-      deliveryPerformanceResult.error?.message ??
-      null;
+      // Ignore responses from an older date range or refresh request.
+      if (requestId !== reportRequestIdRef.current) return;
 
-    if (reportErrorMessage) {
-      setReportData(null);
-      setPaymentReportData(null);
-      setDeliveryPerformance(null);
-      setPreviousReportData(null);
-      setPreviousPaymentReportData(null);
-      setReportError(reportErrorMessage);
-    } else {
+      const reportErrorMessage =
+        orderReportResult.error?.message ??
+        paymentReportResult.error?.message ??
+        deliveryPerformanceResult.error?.message ??
+        null;
+
+      if (reportErrorMessage || !orderReportResult.data || !paymentReportResult.data) {
+        setReportData(null);
+        setPaymentReportData(null);
+        setDeliveryPerformance(null);
+        setPreviousReportData(null);
+        setPreviousPaymentReportData(null);
+        setReportError(
+          reportErrorMessage ?? "The reporting service returned incomplete data. Please refresh.",
+        );
+        return;
+      }
+
       setReportData(orderReportResult.data as unknown as AdminReportingSummary);
       setPaymentReportData(paymentReportResult.data as unknown as AdminPaymentReportingSummary);
       setDeliveryPerformance(
@@ -361,9 +372,23 @@ export function AdminDashboard({
           ? null
           : previousPaymentReportResult.data as unknown as AdminPaymentReportingSummary,
       );
+    } catch (caughtError) {
+      if (requestId !== reportRequestIdRef.current) return;
+      setReportData(null);
+      setPaymentReportData(null);
+      setDeliveryPerformance(null);
+      setPreviousReportData(null);
+      setPreviousPaymentReportData(null);
+      setReportError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to load dashboard reports. Please try again.",
+      );
+    } finally {
+      if (requestId === reportRequestIdRef.current) {
+        setReportLoading(false);
+      }
     }
-
-    setReportLoading(false);
   }, [supabase]);
 
   useEffect(() => {
