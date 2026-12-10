@@ -68,7 +68,7 @@ function CustomerAvatar({
 }) {
   const initials = name
     .trim()
-    .split(/\\s+/)
+    .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
@@ -202,7 +202,12 @@ export function WorkspaceShell({
               ))}
             </nav>
 
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="hidden items-center gap-3 md:flex">
+              <CustomerAvatar
+                imageUrl={profileImageUrl}
+                name={displayName}
+                size="size-9"
+              />
               <span className="max-w-40 truncate text-sm text-muted-foreground" title={displayName}>
                 {displayName}
               </span>
