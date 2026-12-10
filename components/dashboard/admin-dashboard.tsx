@@ -11,6 +11,7 @@ import {
   validateProductImage,
 } from "./product-images";
 import { ProductImageUpload } from "./product-image-upload";
+import { BusinessIntelligenceDashboard } from "./business-intelligence-dashboard";
 import type {
   AppRole,
   Customer,
@@ -78,6 +79,8 @@ type AdminPaymentReportingSummary = {
   total_collected: number;
   total_refunded: number;
   net_collected: number;
+  outstanding_balance: number;
+  outstanding_order_count: number;
   by_method: Array<{
     method: string;
     entry_type: "payment" | "refund";
@@ -117,6 +120,18 @@ type AdminReportingSummary = {
     date: string;
     order_count: number;
     order_value: number;
+  }>;
+  daily_delivered_sales: Array<{
+    date: string;
+    transaction_count: number;
+    sales_value: number;
+  }>;
+  category_sales: Array<{
+    category_id: string;
+    category_name: string;
+    quantity_sold: number;
+    transaction_count: number;
+    sales_value: number;
   }>;
   top_products: Array<{
     product_id: string;
@@ -174,6 +189,43 @@ function getManilaDate(offsetDays = 0): string {
     String(date.getUTCMonth() + 1).padStart(2, "0"),
     String(date.getUTCDate()).padStart(2, "0"),
   ].join("-");
+}
+
+function shiftCalendarDate(value: string, offsetDays: number): string {
+  const date = new Date(value + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
+
+function getReportPresetRange(preset: "today" | "yesterday" | "thisWeek" | "lastWeek" | "last30Days" | "thisMonth" | "lastMonth" | "thisYear") {
+  const endDate = getManilaDate();
+  const weekday = new Date(endDate + "T00:00:00Z").getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+
+  switch (preset) {
+    case "today":
+      return { startDate: endDate, endDate };
+    case "yesterday": {
+      const yesterday = shiftCalendarDate(endDate, -1);
+      return { startDate: yesterday, endDate: yesterday };
+    }
+    case "thisWeek":
+      return { startDate: shiftCalendarDate(endDate, mondayOffset), endDate };
+    case "lastWeek": {
+      const previousSunday = shiftCalendarDate(endDate, mondayOffset - 1);
+      return { startDate: shiftCalendarDate(previousSunday, -6), endDate: previousSunday };
+    }
+    case "last30Days":
+      return { startDate: shiftCalendarDate(endDate, -29), endDate };
+    case "thisMonth":
+      return { startDate: endDate.slice(0, 7) + "-01", endDate };
+    case "lastMonth": {
+      const lastMonthEnd = shiftCalendarDate(endDate.slice(0, 7) + "-01", -1);
+      return { startDate: lastMonthEnd.slice(0, 7) + "-01", endDate: lastMonthEnd };
+    }
+    case "thisYear":
+      return { startDate: endDate.slice(0, 4) + "-01-01", endDate };
+  }
 }
 
 const sections: { id: Section; label: string }[] = [
@@ -237,6 +289,8 @@ export function AdminDashboard({
     endDate: getManilaDate(),
   }));
   const [reportData, setReportData] = useState<AdminReportingSummary | null>(null);
+  const [previousReportData, setPreviousReportData] = useState<AdminReportingSummary | null>(null);
+  const [previousPaymentReportData, setPreviousPaymentReportData] = useState<AdminPaymentReportingSummary | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -244,7 +298,18 @@ export function AdminDashboard({
     setReportLoading(true);
     setReportError(null);
 
-    const [orderReportResult, paymentReportResult, deliveryPerformanceResult] = await Promise.all([
+    const periodDays =
+      (Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000 + 1;
+    const previousEndDate = shiftCalendarDate(startDate, -1);
+    const previousStartDate = shiftCalendarDate(previousEndDate, -(periodDays - 1));
+
+    const [
+      orderReportResult,
+      paymentReportResult,
+      deliveryPerformanceResult,
+      previousOrderReportResult,
+      previousPaymentReportResult,
+    ] = await Promise.all([
       supabase.rpc("get_admin_reporting_summary", {
         p_start_date: startDate,
         p_end_date: endDate,
@@ -256,6 +321,14 @@ export function AdminDashboard({
       supabase.rpc("get_admin_delivery_performance_summary", {
         p_start_date: startDate,
         p_end_date: endDate,
+      }),
+      supabase.rpc("get_admin_reporting_summary", {
+        p_start_date: previousStartDate,
+        p_end_date: previousEndDate,
+      }),
+      supabase.rpc("get_admin_payment_reporting_summary", {
+        p_start_date: previousStartDate,
+        p_end_date: previousEndDate,
       }),
     ]);
 
@@ -269,12 +342,24 @@ export function AdminDashboard({
       setReportData(null);
       setPaymentReportData(null);
       setDeliveryPerformance(null);
+      setPreviousReportData(null);
+      setPreviousPaymentReportData(null);
       setReportError(reportErrorMessage);
     } else {
       setReportData(orderReportResult.data as unknown as AdminReportingSummary);
       setPaymentReportData(paymentReportResult.data as unknown as AdminPaymentReportingSummary);
       setDeliveryPerformance(
         deliveryPerformanceResult.data as unknown as AdminDeliveryPerformanceSummary,
+      );
+      setPreviousReportData(
+        previousOrderReportResult.error
+          ? null
+          : previousOrderReportResult.data as unknown as AdminReportingSummary,
+      );
+      setPreviousPaymentReportData(
+        previousPaymentReportResult.error
+          ? null
+          : previousPaymentReportResult.data as unknown as AdminPaymentReportingSummary,
       );
     }
 
@@ -291,6 +376,13 @@ export function AdminDashboard({
     appliedReportRange.endDate,
     loadReportData,
   ]);
+
+  const refreshReportRange = useCallback(
+    async () => {
+      await loadReportData(appliedReportRange.startDate, appliedReportRange.endDate);
+    },
+    [loadReportData, appliedReportRange.startDate, appliedReportRange.endDate],
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1106,18 +1198,7 @@ export function AdminDashboard({
     customers.find((customer) => customer.customer_id === order.customer_id);
 
   const renderOverview = () => {
-    const salesByWeek = [0, 0, 0, 0];
-    (reportData?.daily_order_values ?? []).forEach((item) => {
-      const day = new Date(`${item.date}T12:00:00`).getDate();
-      const weekIndex = Math.min(3, Math.floor((day - 1) / 7));
-      salesByWeek[weekIndex] += item.order_value;
-    });
-    const maxWeeklySales = Math.max(...salesByWeek, 1);
     const recentOrders = orders.slice(0, 3);
-    const totalSales = reportData?.orders.delivered_order_value ?? deliveredSales;
-    const totalOrders = reportData?.orders.total_count ?? orders.length;
-    const totalCustomers = reportData?.customers ?? customers.length;
-    const totalProducts = activeProducts.length;
     const stockAttention = [...lowStockProducts]
       .sort((a, b) => a.current_stock - b.current_stock)
       .slice(0, 3);
@@ -1131,7 +1212,7 @@ export function AdminDashboard({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setSection("reports")} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#e8d7c2] bg-white px-4 text-sm font-medium text-[#5f4934] hover:bg-[#fbf6ef]">
-              {reportStartDate} – {reportEndDate} <span className="ml-2 text-[#9b7955]">⌄</span>
+              Detailed reports <span className="ml-2 text-[#9b7955]">↗</span>
             </button>
             <button type="button" onClick={() => setSection("orders")} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#8a572b] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#754720]">
               Create order
@@ -1142,78 +1223,47 @@ export function AdminDashboard({
         {error ? <Notice message={error} /> : null}
         {notice ? <Notice message={notice} tone="success" /> : null}
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { label: "Total sales", value: formatCurrency(totalSales), note: "Recorded delivered sales" },
-            { label: "Total orders", value: String(totalOrders), note: `${orders.filter((order) => ["pending", "confirmed", "processing"].includes(order.order_status)).length} awaiting processing` },
-            { label: "Total customers", value: String(totalCustomers), note: "Registered customers" },
-            { label: "Total products", value: String(totalProducts), note: `${activeProducts.length} active SKUs` },
-          ].map((item) => (
-            <article key={item.label} className="rounded-xl border border-[#ead9c5] bg-white p-4 shadow-[0_1px_2px_rgba(70,45,20,0.03)]">
-              <p className="text-sm text-[#8a7865]">{item.label}</p>
-              <p className="mt-2 text-[25px] font-semibold leading-tight tracking-tight text-[#382515] tabular-nums">{item.value}</p>
-              <p className="mt-2 text-xs text-[#a06a37]">{item.note}</p>
-            </article>
-          ))}
-        </div>
+        <BusinessIntelligenceDashboard
+          supabase={supabase}
+          range={appliedReportRange}
+          onRangeChange={(nextRange) => {
+            setReportStartDate(nextRange.startDate);
+            setReportEndDate(nextRange.endDate);
+            setAppliedReportRange(nextRange);
+          }}
+          report={reportData}
+          paymentReport={paymentReportData}
+          previousReport={previousReportData}
+          previousPaymentReport={previousPaymentReportData}
+          loading={reportLoading}
+          onRefresh={refreshReportRange}
+        />
 
-        <div className="grid gap-4 xl:grid-cols-[1.65fr_1fr]">
-          <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-[#382515]">Recorded sales</h2>
-                <p className="mt-1 text-xs text-[#8a7865]">{reportData ? `${reportData.period.start_date} – ${reportData.period.end_date} · Sales in PHP` : "Selected reporting period · Sales in PHP"}</p>
-              </div>
-              <p className="text-lg font-semibold text-[#9a622e] tabular-nums">{formatCurrency(totalSales)}</p>
+        <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#382515]">Stock attention</h2>
+              <p className="mt-1 text-xs text-[#8a7865]">{lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} need replenishment</p>
             </div>
-            <div className="mt-5 grid grid-cols-[36px_1fr] gap-2">
-              <div className="flex h-40 flex-col justify-between pb-6 text-[10px] text-[#8a7865]">
-                <span>{formatCurrency(maxWeeklySales)}</span><span>{formatCurrency(maxWeeklySales / 2)}</span><span>₱0</span>
-              </div>
-              <div className="relative">
-                <div className="absolute inset-x-0 top-0 border-t border-[#f0e5d8]" />
-                <div className="absolute inset-x-0 top-1/2 border-t border-[#f0e5d8]" />
-                <div className="absolute inset-x-0 bottom-6 border-t border-[#ead9c5]" />
-                <div className="relative grid h-40 grid-cols-4 items-end gap-3 px-2 sm:gap-7 sm:px-5">
-                  {salesByWeek.map((amount, index) => (
-                    <div key={index} className="flex h-full min-w-0 flex-col items-center justify-end">
-                      <span className="mb-1 max-w-full truncate text-[9px] text-[#80664d] sm:text-[10px]">{formatCurrency(amount)}</span>
-                      <div className={"w-full max-w-[58px] rounded-t-sm " + (index === 3 ? "bg-[#8a572b]" : "bg-[#dfbd91]")} style={{ height: `${Math.max(4, (amount / maxWeeklySales) * 105)}px` }} />
-                      <span className="mt-2 whitespace-nowrap text-[9px] text-[#8a7865] sm:text-[10px]">Week {index + 1}</span>
+            <button type="button" onClick={() => setSection("inventory")} className="shrink-0 text-xs font-semibold text-[#955b29] hover:underline">View inventory →</button>
+          </div>
+          {stockAttention.length ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {stockAttention.map((product) => {
+                const out = product.current_stock === 0;
+                return (
+                  <div key={product.product_id} className="flex items-center justify-between gap-3 rounded-lg border border-[#f0e5d8] p-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#493421]">{product.product_name}</p>
+                      <p className="mt-1 text-xs text-[#8a7865]">{product.current_stock} units remaining</p>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <span className={"shrink-0 rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (out ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800")}>{out ? "Out of stock" : "Low stock"}</span>
+                  </div>
+                );
+              })}
             </div>
-            {!reportData?.daily_order_values?.length ? <p className="mt-2 text-xs text-[#9a8876]">No sales recorded for this reporting period yet.</p> : null}
-          </section>
-
-          <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold text-[#382515]">Stock attention</h2>
-                <p className="mt-1 text-xs text-[#8a7865]">{lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} need replenishment</p>
-              </div>
-              <button type="button" onClick={() => setSection("inventory")} className="shrink-0 text-xs font-semibold text-[#955b29] hover:underline">View inventory →</button>
-            </div>
-            {stockAttention.length ? (
-              <div className="mt-3 divide-y divide-[#f0e5d8]">
-                {stockAttention.map((product) => {
-                  const out = product.current_stock === 0;
-                  return (
-                    <div key={product.product_id} className="flex items-center justify-between gap-3 py-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[#493421]">{product.product_name}</p>
-                        <p className="mt-1 text-xs text-[#8a7865]">{product.current_stock} units remaining</p>
-                      </div>
-                      <span className={"shrink-0 rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (out ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800")}>{out ? "Out of stock" : "Low stock"}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : <div className="py-8 text-center text-sm text-[#8a7865]">All active products are above their reorder levels.</div>}
-          </section>
-        </div>
+          ) : <div className="py-6 text-center text-sm text-[#8a7865]">All active products are above their reorder levels.</div>}
+        </section>
 
         <section className="overflow-hidden rounded-xl border border-[#ead9c5] bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
@@ -1255,7 +1305,6 @@ export function AdminDashboard({
       </div>
     );
   };
-
   const renderProducts = () => (
     <div className="space-y-5">
       <SectionHeading title="Products" description="Add and maintain the company product catalog." />
@@ -2528,16 +2577,13 @@ export function AdminDashboard({
     </div>
   );
 
-  const applyReportPreset = (preset: "7days" | "30days" | "month") => {
-    const endDate = getManilaDate();
-    const startDate =
-      preset === "month"
-        ? `${endDate.slice(0, 7)}-01`
-        : getManilaDate(preset === "7days" ? -6 : -29);
-
-    setReportStartDate(startDate);
-    setReportEndDate(endDate);
-    setAppliedReportRange({ startDate, endDate });
+  const applyReportPreset = (
+    preset: "today" | "yesterday" | "thisWeek" | "lastWeek" | "last30Days" | "thisMonth" | "lastMonth" | "thisYear",
+  ) => {
+    const nextRange = getReportPresetRange(preset);
+    setReportStartDate(nextRange.startDate);
+    setReportEndDate(nextRange.endDate);
+    setAppliedReportRange(nextRange);
   };
 
   const applyCustomReportRange = () => {
@@ -2620,29 +2666,38 @@ export function AdminDashboard({
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
+            {[
+              ["today", "Today"],
+              ["yesterday", "Yesterday"],
+              ["thisWeek", "This Week"],
+              ["lastWeek", "Last Week"],
+              ["last30Days", "Last 30 days"],
+              ["thisMonth", "This Month"],
+              ["lastMonth", "Last Month"],
+              ["thisYear", "This Year"],
+            ].map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                className={secondaryButtonClass}
+                disabled={reportLoading}
+                onClick={() => applyReportPreset(preset as "today" | "yesterday" | "thisWeek" | "lastWeek" | "last30Days" | "thisMonth" | "lastMonth" | "thisYear")}
+              >
+                {label}
+              </button>
+            ))}
             <button
               type="button"
               className={secondaryButtonClass}
               disabled={reportLoading}
-              onClick={() => applyReportPreset("7days")}
+              onClick={() => {
+                const nextRange = { startDate: getManilaDate(-29), endDate: getManilaDate() };
+                setReportStartDate(nextRange.startDate);
+                setReportEndDate(nextRange.endDate);
+                setAppliedReportRange(nextRange);
+              }}
             >
-              Last 7 days
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              disabled={reportLoading}
-              onClick={() => applyReportPreset("30days")}
-            >
-              Last 30 days
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              disabled={reportLoading}
-              onClick={() => applyReportPreset("month")}
-            >
-              This month
+              Clear filters
             </button>
           </div>
         </section>
