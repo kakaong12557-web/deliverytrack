@@ -295,11 +295,22 @@ export function AdminDashboard({
   const [reportError, setReportError] = useState<string | null>(null);
 
   const reportRequestIdRef = useRef(0);
+  const reportDataRangeRef = useRef<string | null>(null);
 
-  const loadReportData = useCallback(async (startDate: string, endDate: string) => {
+  const loadReportData = useCallback(async (
+    startDate: string,
+    endDate: string,
+    options?: { silent?: boolean },
+  ): Promise<boolean> => {
     const requestId = ++reportRequestIdRef.current;
-    setReportLoading(true);
-    setReportError(null);
+    const requestRangeKey = `${startDate}|${endDate}`;
+    // Silent updates are safe only after this exact range has loaded successfully.
+    const silent = options?.silent === true && reportDataRangeRef.current === requestRangeKey;
+
+    if (!silent) {
+      setReportLoading(true);
+      setReportError(null);
+    }
 
     const periodDays =
       (Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000 + 1;
@@ -337,7 +348,7 @@ export function AdminDashboard({
       ]);
 
       // Ignore responses from an older date range or refresh request.
-      if (requestId !== reportRequestIdRef.current) return;
+      if (requestId !== reportRequestIdRef.current) return true;
 
       const reportErrorMessage =
         orderReportResult.error?.message ??
@@ -346,15 +357,19 @@ export function AdminDashboard({
         null;
 
       if (reportErrorMessage || !orderReportResult.data || !paymentReportResult.data) {
-        setReportData(null);
-        setPaymentReportData(null);
-        setDeliveryPerformance(null);
-        setPreviousReportData(null);
-        setPreviousPaymentReportData(null);
-        setReportError(
-          reportErrorMessage ?? "The reporting service returned incomplete data. Please refresh.",
-        );
-        return;
+        const message =
+          reportErrorMessage ?? "The reporting service returned incomplete data. Please refresh.";
+
+        // During a background refresh, keep the last successful dashboard visible.
+        if (!silent) {
+          setReportData(null);
+          setPaymentReportData(null);
+          setDeliveryPerformance(null);
+          setPreviousReportData(null);
+          setPreviousPaymentReportData(null);
+          setReportError(message);
+        }
+        return false;
       }
 
       setReportData(orderReportResult.data as unknown as AdminReportingSummary);
@@ -372,20 +387,27 @@ export function AdminDashboard({
           ? null
           : previousPaymentReportResult.data as unknown as AdminPaymentReportingSummary,
       );
+      reportDataRangeRef.current = requestRangeKey;
+      setReportError(null);
+      return true;
     } catch (caughtError) {
-      if (requestId !== reportRequestIdRef.current) return;
-      setReportData(null);
-      setPaymentReportData(null);
-      setDeliveryPerformance(null);
-      setPreviousReportData(null);
-      setPreviousPaymentReportData(null);
-      setReportError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to load dashboard reports. Please try again.",
-      );
+      if (requestId !== reportRequestIdRef.current) return true;
+      if (!silent) {
+        setReportData(null);
+        setPaymentReportData(null);
+        setDeliveryPerformance(null);
+        setPreviousReportData(null);
+        setPreviousPaymentReportData(null);
+        reportDataRangeRef.current = null;
+        setReportError(
+          caughtError instanceof Error
+            ? caughtError.message
+            : "Unable to load dashboard reports. Please try again.",
+        );
+      }
+      return false;
     } finally {
-      if (requestId === reportRequestIdRef.current) {
+      if (requestId === reportRequestIdRef.current && !silent) {
         setReportLoading(false);
       }
     }
@@ -403,9 +425,12 @@ export function AdminDashboard({
   ]);
 
   const refreshReportRange = useCallback(
-    async () => {
-      await loadReportData(appliedReportRange.startDate, appliedReportRange.endDate);
-    },
+    async (options?: { silent?: boolean }) =>
+      loadReportData(
+        appliedReportRange.startDate,
+        appliedReportRange.endDate,
+        options,
+      ),
     [loadReportData, appliedReportRange.startDate, appliedReportRange.endDate],
   );
 

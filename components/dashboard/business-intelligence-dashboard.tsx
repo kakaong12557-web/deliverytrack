@@ -80,7 +80,7 @@ type Props = {
   previousReport: ReportingSummary | null;
   previousPaymentReport: PaymentSummary | null;
   loading: boolean;
-  onRefresh: () => Promise<void>;
+  onRefresh: (options?: { silent?: boolean }) => Promise<boolean>;
 };
 type Metric = "sales" | "orderValue" | "collections" | "statuses";
 type Breadcrumb = { type: string; id: string; label: string };
@@ -847,6 +847,7 @@ export function BusinessIntelligenceDashboard({
   const [trendGrouping, setTrendGrouping] = useState<TrendGrouping>("day");
   const [toast, setToast] = useState<{ message: string; tone: "success" | "warning" | "error" } | null>(null);
   const [liveStatus, setLiveStatus] = useState<"connecting" | "live" | "fallback">("connecting");
+  const [backgroundRefreshing, setBackgroundRefreshing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -864,11 +865,46 @@ export function BusinessIntelligenceDashboard({
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let fallbackTimer: ReturnType<typeof setInterval> | null = null;
     let subscribed = false;
+    let disposed = false;
+    let refreshInFlight = false;
+    let refreshQueued = false;
+
+    const runBackgroundRefresh = async () => {
+      if (disposed) return;
+      if (refreshInFlight) {
+        refreshQueued = true;
+        return;
+      }
+
+      refreshInFlight = true;
+      setBackgroundRefreshing(true);
+      try {
+        const succeeded = await onRefresh({ silent: true });
+        if (!succeeded && !disposed) {
+          notify("Dashboard refresh failed. Showing the last successfully loaded data.", "error");
+        }
+      } catch {
+        if (!disposed) {
+          notify("Dashboard refresh failed. Showing the last successfully loaded data.", "error");
+        }
+      } finally {
+        refreshInFlight = false;
+        if (!disposed) {
+          setBackgroundRefreshing(false);
+          if (refreshQueued) {
+            refreshQueued = false;
+            scheduleRefresh();
+          }
+        }
+      }
+    };
+
     const scheduleRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      // Batch the order, line-item, and payment events from one operation.
       refreshTimer = setTimeout(() => {
-        void onRefresh();
-      }, 400);
+        void runBackgroundRefresh();
+      }, 700);
     };
 
     const channel = supabase
@@ -880,24 +916,28 @@ export function BusinessIntelligenceDashboard({
         if (status === "SUBSCRIBED") {
           subscribed = true;
           setLiveStatus("live");
-          if (fallbackTimer) clearInterval(fallbackTimer);
+          if (fallbackTimer) {
+            clearInterval(fallbackTimer);
+            fallbackTimer = null;
+          }
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           subscribed = false;
           setLiveStatus("fallback");
           if (!fallbackTimer) {
             fallbackTimer = setInterval(() => {
-              if (!subscribed) void onRefresh();
+              if (!subscribed) scheduleRefresh();
             }, 60000);
           }
         }
       });
 
     return () => {
+      disposed = true;
       if (refreshTimer) clearTimeout(refreshTimer);
       if (fallbackTimer) clearInterval(fallbackTimer);
       void supabase.removeChannel(channel);
     };
-  }, [supabase, onRefresh]);
+  }, [supabase, onRefresh, notify]);
 
   useEffect(() => {
     if (!drawerMetric) return;
@@ -1552,6 +1592,12 @@ export function BusinessIntelligenceDashboard({
               <span className={"rounded-full px-2 py-1 text-[10px] font-semibold " + (liveStatus === "live" ? "bg-emerald-50 text-emerald-700" : liveStatus === "connecting" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600")}>
                 {liveStatus === "live" ? "Live updates" : liveStatus === "connecting" ? "Connecting" : "Auto-refresh fallback"}
               </span>
+              {backgroundRefreshing ? (
+                <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[#8a7865]">
+                  <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" />
+                  Updating
+                </span>
+              ) : null}
             </div>
             <p className="mt-1 text-xs text-[#8a7865]">Philippine time · {periodLabel} · Values in PHP</p>
           </div>
@@ -1633,7 +1679,7 @@ export function BusinessIntelligenceDashboard({
       ) : (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           Dashboard metrics could not be loaded. Use Refresh to retry, or open Reports to see the detailed error.
-          <button type="button" onClick={() => void onRefresh()} className="ml-3 inline-flex items-center gap-1 font-semibold underline"><RefreshCw size={13} /> Refresh</button>
+          <button type="button" onClick={() => void onRefresh({ silent: false })} className="ml-3 inline-flex items-center gap-1 font-semibold underline"><RefreshCw size={13} /> Refresh</button>
         </div>
       )}
 
