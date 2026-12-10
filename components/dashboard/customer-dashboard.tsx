@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
+import { Package } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getProductImageUrl, ProductImageView } from "./product-images";
 import {
@@ -12,6 +13,7 @@ import {
 } from "./customer-profile-picture";
 import { WorkspaceShell } from "./workspace-shell";
 import { DeliveryProofPhotoLink } from "./delivery-proof-photo";
+import { CustomerDeliveryProgress } from "./customer-delivery-progress";
 import type {
   Customer,
   CustomerOrder,
@@ -1500,21 +1502,6 @@ export function CustomerDashboard({
       );
     }
 
-    const timelineEvents = [
-      {
-        id: "order-" + selectedOrder.order_id,
-        label: "Order placed",
-        date: selectedOrder.order_date,
-        remarks: null as string | null,
-      },
-      ...selectedDeliveryHistory.map((record) => ({
-        id: record.delivery_status_history_id,
-        label: record.new_status.replaceAll("_", " "),
-        date: record.created_at,
-        remarks: record.remarks,
-      })),
-    ];
-
     return (
       <section className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1543,49 +1530,23 @@ export function CustomerDashboard({
         </div>
 
         {selectedDelivery ? (
-          <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
-            <SectionHeading
-              title="Delivery progress"
-              description="Updates below come from delivery records saved by the Administrator or assigned driver."
-            />
-            {timelineEvents.length === 0 ? (
-              <EmptyState>No delivery updates have been recorded yet.</EmptyState>
-            ) : (
-              <ol className="space-y-0">
-                {timelineEvents.map((event, index) => (
-                  <li key={event.id} className="relative flex gap-3 pb-5 last:pb-0">
-                    <div className="flex w-5 shrink-0 flex-col items-center">
-                      <span className="mt-1 grid size-5 place-items-center rounded-full border border-primary bg-primary text-[10px] font-semibold text-primary-foreground">
-                        {index === 0 ? "✓" : index + 1}
-                      </span>
-                      {index < timelineEvents.length - 1 ? (
-                        <span className="mt-1 min-h-8 w-px flex-1 bg-border" />
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-medium capitalize">{event.label}</p>
-                        <time className="text-xs text-muted-foreground">
-                          {formatDate(event.date)}
-                        </time>
-                      </div>
-                      {event.remarks ? (
-                        <p className="mt-1 break-words text-sm text-muted-foreground">
-                          {event.remarks}
-                        </p>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          <CustomerDeliveryProgress
+            key={selectedDelivery.delivery_id}
+            orderDate={selectedOrder.order_date}
+            delivery={selectedDelivery}
+            history={selectedDeliveryHistory}
+          />
         ) : (
-          <div className="rounded-xl border border-border bg-card p-4">
-            <p className="font-medium">Delivery has not been assigned yet.</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Your order is still being processed. Tracking information will appear after a delivery record is created.
-            </p>
+          <div className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+              <Package size={19} />
+            </span>
+            <div>
+              <p className="font-semibold">Delivery has not been assigned yet.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Your order is still being processed. Tracking information will appear after the Administrator creates a delivery record.
+              </p>
+            </div>
           </div>
         )}
 
