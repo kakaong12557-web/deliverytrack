@@ -608,7 +608,10 @@ function createStoredZip(files: Array<{ name: string; contents: string }>): Blob
   ev.setUint32(16, offset, true);
   ev.setUint16(20, 0, true);
 
-  return new Blob([concatBytes([...localParts, centralDirectory, end])], {
+  const zipBytes = concatBytes([...localParts, centralDirectory, end]);
+  const zipBuffer = new ArrayBuffer(zipBytes.length);
+  new Uint8Array(zipBuffer).set(zipBytes);
+  return new Blob([zipBuffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
 }
