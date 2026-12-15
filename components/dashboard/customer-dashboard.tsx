@@ -24,7 +24,6 @@ import type {
   ProductWithStock,
   DeliveryStatusHistory,
   DeliveryLocationRecord,
-  OrderPayment,
   DeliveryProof,
 } from "./types";
 import {
@@ -83,7 +82,6 @@ export function CustomerDashboard({
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
-  const [orderPayments, setOrderPayments] = useState<OrderPayment[]>([]);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
   const [deliveryLocations, setDeliveryLocations] = useState<DeliveryLocationRecord[]>([]);
   const [deliveryProofs, setDeliveryProofs] = useState<DeliveryProof[]>([]);
@@ -181,7 +179,6 @@ export function CustomerDashboard({
       setOrders([]);
       setOrderDetails([]);
       setDeliveries([]);
-      setOrderPayments([]);
       setDeliveryHistory([]);
       setDeliveryLocations([]);
       setDeliveryProofs([]);
@@ -304,27 +301,19 @@ export function CustomerDashboard({
 
     if (orderRows.length > 0) {
       const orderIds = orderRows.map((order) => order.order_id);
-      const [detailsResult, deliveriesResult, paymentsResult] = await Promise.all([
+      const [detailsResult, deliveriesResult] = await Promise.all([
         supabase.from("order_details").select("*").in("order_id", orderIds),
         supabase.from("deliveries").select("*").in("order_id", orderIds),
-        supabase
-          .from("order_payments")
-          .select("*")
-          .in("order_id", orderIds)
-          .order("payment_date", { ascending: false })
-          .limit(500),
       ]);
 
-      if (detailsResult.error || deliveriesResult.error || paymentsResult.error) {
+      if (detailsResult.error || deliveriesResult.error) {
         setError(
           detailsResult.error?.message ??
             deliveriesResult.error?.message ??
-            paymentsResult.error?.message ??
             "Unable to load order details.",
         );
         setOrderDetails([]);
         setDeliveries([]);
-        setOrderPayments([]);
         setDeliveryHistory([]);
         setDeliveryLocations([]);
       } else {
@@ -332,7 +321,6 @@ export function CustomerDashboard({
         const deliveryRows = deliveriesResult.data ?? [];
         setOrderDetails(detailRows);
         setDeliveries(deliveryRows);
-        setOrderPayments(paymentsResult.data ?? []);
 
         const deliveryIds = deliveryRows.map((delivery) => delivery.delivery_id);
         if (deliveryIds.length > 0) {
@@ -380,7 +368,6 @@ export function CustomerDashboard({
     } else {
       setOrderDetails([]);
       setDeliveries([]);
-      setOrderPayments([]);
       setDeliveryHistory([]);
       setDeliveryLocations([]);
       setDeliveryProofs([]);
@@ -894,33 +881,7 @@ export function CustomerDashboard({
   const selectedDeliveryProof = selectedDelivery
     ? deliveryProofs.find((proof) => proof.delivery_id === selectedDelivery.delivery_id) ?? null
     : null;
-  const selectedOrderPayments = selectedOrder
-    ? orderPayments.filter((payment) => payment.order_id === selectedOrder.order_id)
-    : [];
-  const selectedTotalPaid = selectedOrderPayments
-    .filter((payment) => payment.entry_type === "payment")
-    .reduce((total, payment) => total + Number(payment.amount), 0);
-  const selectedTotalRefunded = selectedOrderPayments
-    .filter((payment) => payment.entry_type === "refund")
-    .reduce((total, payment) => total + Number(payment.amount), 0);
-  const selectedNetReceived = Math.max(0, selectedTotalPaid - selectedTotalRefunded);
-  const selectedBalance = selectedOrder
-    ? selectedOrder.order_status === "cancelled"
-      ? selectedNetReceived
-      : Math.max(0, Number(selectedOrder.total_amount) - selectedNetReceived)
-    : 0;
-  const selectedPaymentStatus =
-    selectedOrder?.order_status === "cancelled"
-      ? selectedBalance > 0
-        ? "refund_due"
-        : selectedTotalRefunded > 0
-          ? "refunded"
-          : "cancelled"
-      : selectedBalance <= 0 && selectedNetReceived > 0
-        ? "paid"
-        : selectedNetReceived > 0
-          ? "partially_paid"
-          : "unpaid";
+
   const orderStatuses = Array.from(new Set(orders.map((order) => order.order_status)));
   const filteredOrders =
     orderStatusFilter === "all"
@@ -1173,7 +1134,7 @@ export function CustomerDashboard({
               <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              No online payment is collected. Payment is arranged and recorded by the Administrator.
+              Orders are reviewed by the Administrator, who confirms product availability and delivery arrangements.
             </p>
             {unavailableCartItems.length > 0 ? (
               <p className="text-xs text-destructive">
@@ -1212,7 +1173,7 @@ export function CustomerDashboard({
       <div className="space-y-1">
         <SectionHeading
           title="Checkout"
-          description="Confirm your delivery information. No online payment is required."
+          description="Confirm your delivery information before submitting the order."
         />
         <p className="text-xs font-medium text-primary">
           01 Cart <span className="px-2 text-muted-foreground">—</span>
@@ -1356,7 +1317,7 @@ export function CustomerDashboard({
             <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            No online payment is required. The Administrator will confirm product availability and your delivery schedule.
+            The Administrator will confirm product availability and your requested delivery schedule.
           </p>
           <button
             type="submit"
@@ -1591,7 +1552,7 @@ export function CustomerDashboard({
               <strong className="text-lg tabular-nums">{formatCurrency(selectedOrder.total_amount)}</strong>
             </div>
             <p className="text-xs text-muted-foreground">
-              The order total is not a payment receipt. Recorded receipts are shown separately below.
+              This is the total value of the products included in your order.
             </p>
           </section>
 
@@ -1658,76 +1619,6 @@ export function CustomerDashboard({
             )}
           </section>
         ) : null}
-
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SectionHeading
-              title="Payment summary"
-              description="Payments recorded by the company for this order."
-            />
-            <StatusBadge status={selectedPaymentStatus} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg bg-muted/50 p-3">
-              <p className="text-xs text-muted-foreground">Order total</p>
-              <p className="mt-1 font-semibold tabular-nums">
-                {formatCurrency(selectedOrder.total_amount)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-muted/50 p-3">
-              <p className="text-xs text-muted-foreground">Payments received</p>
-              <p className="mt-1 font-semibold tabular-nums">
-                {formatCurrency(selectedTotalPaid)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-muted/50 p-3">
-              <p className="text-xs text-muted-foreground">Refunds recorded</p>
-              <p className="mt-1 font-semibold tabular-nums">
-                {formatCurrency(selectedTotalRefunded)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-muted/50 p-3">
-              <p className="text-xs text-muted-foreground">
-                {selectedOrder.order_status === "cancelled" ? "Refund pending" : "Outstanding balance"}
-              </p>
-              <p className="mt-1 font-semibold tabular-nums">
-                {formatCurrency(selectedBalance)}
-              </p>
-            </div>
-          </div>
-          {selectedOrderPayments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No payment receipts have been recorded for this order yet.
-            </p>
-          ) : (
-            <div className="space-y-2 border-t border-border pt-3">
-              {selectedOrderPayments.map((payment) => (
-                <div
-                  key={payment.payment_id}
-                  className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      {payment.entry_type === "refund" ? "Refund" : "Payment"}
-                      {" · "}{payment.payment_method.replaceAll("_", " ")}
-                      {payment.reference_number ? " · " + payment.reference_number : ""}
-                    </p>
-                    <p className="break-words text-xs text-muted-foreground">
-                      {formatDate(payment.payment_date)}
-                      {payment.remarks ? " · " + payment.remarks : ""}
-                    </p>
-                  </div>
-                  <strong className={"shrink-0 tabular-nums " + (payment.entry_type === "refund" ? "text-amber-700 dark:text-amber-300" : "")}>
-                    {payment.entry_type === "refund" ? "−" : "+"}{formatCurrency(payment.amount)}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Only receipts entered by the Administrator are included. Online payment processing is not available.
-          </p>
-        </section>
 
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
           <SectionHeading
@@ -2070,7 +1961,7 @@ export function CustomerDashboard({
                 : `Order reference ${confirmationFallback ?? ""}`}
             </p>
             <p className="text-sm text-muted-foreground">
-              Your cart has been cleared. The Administrator will confirm product availability and your requested delivery schedule. Payment is arranged and recorded by the Administrator.
+              Your cart has been cleared. The Administrator will confirm product availability and your requested delivery schedule.
             </p>
             <div className="flex flex-col justify-center gap-2 pt-2 sm:flex-row">
               <button

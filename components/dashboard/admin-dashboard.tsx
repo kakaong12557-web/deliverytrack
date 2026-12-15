@@ -24,7 +24,6 @@ import type {
   StockTransaction,
   DeliveryStatusHistory,
   DeliveryLocationRecord,
-  OrderPayment,
   DeliveryProof,
 } from "./types";
 import { WorkspaceShell } from "./workspace-shell";
@@ -70,33 +69,6 @@ type AdminDeliveryPerformanceSummary = {
   on_time_rate: number;
   average_hours_to_completion: number | null;
   status_breakdown: Array<{ status: string; count: number }>;
-};
-
-type AdminPaymentReportingSummary = {
-  total_count: number;
-  payment_count: number;
-  refund_count: number;
-  total_collected: number;
-  total_refunded: number;
-  net_collected: number;
-  outstanding_balance: number;
-  outstanding_order_count: number;
-  by_method: Array<{
-    method: string;
-    entry_type: "payment" | "refund";
-    transaction_count: number;
-    amount: number;
-  }>;
-  daily_collections: Array<{
-    date: string;
-    payment_count: number;
-    amount_collected: number;
-  }>;
-  daily_refunds: Array<{
-    date: string;
-    refund_count: number;
-    amount_refunded: number;
-  }>;
 };
 
 type AdminReportingSummary = {
@@ -265,7 +237,6 @@ export function AdminDashboard({
   const [deliveryScheduleDrafts, setDeliveryScheduleDrafts] = useState<Record<string, string>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
-  const [payments, setPayments] = useState<OrderPayment[]>([]);
   const [stockTransactionTypeFilter, setStockTransactionTypeFilter] = useState("all");
   const [stockTransactionProductFilter, setStockTransactionProductFilter] = useState("all");
   const [stockTransactionSearch, setStockTransactionSearch] = useState("");
@@ -273,8 +244,6 @@ export function AdminDashboard({
   const [stockTransactionOffset, setStockTransactionOffset] = useState(0);
   const [hasMoreStockTransactions, setHasMoreStockTransactions] = useState(false);
   const [loadingMoreStockTransactions, setLoadingMoreStockTransactions] = useState(false);
-  const [savingPaymentOrderId, setSavingPaymentOrderId] = useState<string | null>(null);
-  const [paymentReportData, setPaymentReportData] = useState<AdminPaymentReportingSummary | null>(null);
   const [deliveryPerformance, setDeliveryPerformance] = useState<AdminDeliveryPerformanceSummary | null>(null);
   const [deliveryHistory, setDeliveryHistory] = useState<DeliveryStatusHistory[]>([]);
   const [locationRecords, setLocationRecords] = useState<DeliveryLocationRecord[]>([]);
@@ -290,7 +259,7 @@ export function AdminDashboard({
   }));
   const [reportData, setReportData] = useState<AdminReportingSummary | null>(null);
   const [previousReportData, setPreviousReportData] = useState<AdminReportingSummary | null>(null);
-  const [previousPaymentReportData, setPreviousPaymentReportData] = useState<AdminPaymentReportingSummary | null>(null);
+  const [previousDeliveryPerformance, setPreviousDeliveryPerformance] = useState<AdminDeliveryPerformanceSummary | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -304,7 +273,6 @@ export function AdminDashboard({
   ): Promise<boolean> => {
     const requestId = ++reportRequestIdRef.current;
     const requestRangeKey = `${startDate}|${endDate}`;
-    // Silent updates are safe only after this exact range has loaded successfully.
     const silent = options?.silent === true && reportDataRangeRef.current === requestRangeKey;
 
     if (!silent) {
@@ -320,16 +288,11 @@ export function AdminDashboard({
     try {
       const [
         orderReportResult,
-        paymentReportResult,
         deliveryPerformanceResult,
         previousOrderReportResult,
-        previousPaymentReportResult,
+        previousDeliveryPerformanceResult,
       ] = await Promise.all([
         supabase.rpc("get_admin_reporting_summary", {
-          p_start_date: startDate,
-          p_end_date: endDate,
-        }),
-        supabase.rpc("get_admin_payment_reporting_summary", {
           p_start_date: startDate,
           p_end_date: endDate,
         }),
@@ -341,39 +304,34 @@ export function AdminDashboard({
           p_start_date: previousStartDate,
           p_end_date: previousEndDate,
         }),
-        supabase.rpc("get_admin_payment_reporting_summary", {
+        supabase.rpc("get_admin_delivery_performance_summary", {
           p_start_date: previousStartDate,
           p_end_date: previousEndDate,
         }),
       ]);
 
-      // Ignore responses from an older date range or refresh request.
       if (requestId !== reportRequestIdRef.current) return true;
 
       const reportErrorMessage =
         orderReportResult.error?.message ??
-        paymentReportResult.error?.message ??
         deliveryPerformanceResult.error?.message ??
         null;
 
-      if (reportErrorMessage || !orderReportResult.data || !paymentReportResult.data) {
-        const message =
-          reportErrorMessage ?? "The reporting service returned incomplete data. Please refresh.";
-
-        // During a background refresh, keep the last successful dashboard visible.
+      if (reportErrorMessage || !orderReportResult.data || !deliveryPerformanceResult.data) {
+        const message = reportErrorMessage ??
+          "The reporting service returned incomplete data. Please refresh.";
         if (!silent) {
           setReportData(null);
-          setPaymentReportData(null);
           setDeliveryPerformance(null);
           setPreviousReportData(null);
-          setPreviousPaymentReportData(null);
+          setPreviousDeliveryPerformance(null);
+          reportDataRangeRef.current = null;
           setReportError(message);
         }
         return false;
       }
 
       setReportData(orderReportResult.data as unknown as AdminReportingSummary);
-      setPaymentReportData(paymentReportResult.data as unknown as AdminPaymentReportingSummary);
       setDeliveryPerformance(
         deliveryPerformanceResult.data as unknown as AdminDeliveryPerformanceSummary,
       );
@@ -382,10 +340,10 @@ export function AdminDashboard({
           ? null
           : previousOrderReportResult.data as unknown as AdminReportingSummary,
       );
-      setPreviousPaymentReportData(
-        previousPaymentReportResult.error
+      setPreviousDeliveryPerformance(
+        previousDeliveryPerformanceResult.error
           ? null
-          : previousPaymentReportResult.data as unknown as AdminPaymentReportingSummary,
+          : previousDeliveryPerformanceResult.data as unknown as AdminDeliveryPerformanceSummary,
       );
       reportDataRangeRef.current = requestRangeKey;
       setReportError(null);
@@ -394,10 +352,9 @@ export function AdminDashboard({
       if (requestId !== reportRequestIdRef.current) return true;
       if (!silent) {
         setReportData(null);
-        setPaymentReportData(null);
         setDeliveryPerformance(null);
         setPreviousReportData(null);
-        setPreviousPaymentReportData(null);
+        setPreviousDeliveryPerformance(null);
         reportDataRangeRef.current = null;
         setReportError(
           caughtError instanceof Error
@@ -449,7 +406,6 @@ export function AdminDashboard({
       deliveryProofResult,
       profileResult,
       transactionResult,
-      paymentResult,
       historyResult,
       locationResult,
     ] = await Promise.all([
@@ -463,7 +419,6 @@ export function AdminDashboard({
       supabase.from("delivery_proofs").select("*").order("received_at", { ascending: false }).limit(300),
       supabase.from("profiles").select("*").order("created_at", { ascending: false }).limit(200),
       supabase.from("stock_transactions").select("*").order("transaction_date", { ascending: false }).range(0, 49),
-      supabase.from("order_payments").select("*").order("payment_date", { ascending: false }).limit(500),
       supabase.from("delivery_status_history").select("*").order("created_at", { ascending: false }).limit(300),
       supabase.from("delivery_location_records").select("*").order("captured_at", { ascending: false }).limit(200),
     ]);
@@ -479,7 +434,6 @@ export function AdminDashboard({
       deliveryProofResult.error ??
       profileResult.error ??
       transactionResult.error ??
-      paymentResult.error ??
       historyResult.error ??
       locationResult.error;
 
@@ -511,7 +465,6 @@ export function AdminDashboard({
     setDeliveryProofs(deliveryProofResult.data ?? []);
     setProfiles(profileResult.data ?? []);
     setTransactions(transactionResult.data ?? []);
-    setPayments(paymentResult.data ?? []);
     setStockTransactionOffset((transactionResult.data ?? []).length);
     setHasMoreStockTransactions((transactionResult.data ?? []).length === 50);
     setStockTransactionVisible(20);
@@ -979,150 +932,6 @@ export function AdminDashboard({
     setLoadingMoreStockTransactions(false);
   };
 
-  const recordOrderPayment = async (
-    orderId: string,
-    entryType: "payment" | "refund",
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const amount = Number(form.get("amount"));
-    const paymentMethod = String(form.get("payment_method") ?? "").trim();
-    const referenceNumber = String(form.get("reference_number") ?? "").trim();
-    const remarks = String(form.get("remarks") ?? "").trim();
-    const order = orders.find((item) => item.order_id === orderId);
-
-    if (!order) {
-      setError("The selected order is no longer available.");
-      return;
-    }
-
-    const orderEntries = payments.filter((payment) => payment.order_id === orderId);
-    const alreadyPaid = orderEntries
-      .filter((payment) => payment.entry_type === "payment")
-      .reduce((total, payment) => total + Number(payment.amount), 0);
-    const alreadyRefunded = orderEntries
-      .filter((payment) => payment.entry_type === "refund")
-      .reduce((total, payment) => total + Number(payment.amount), 0);
-    const netReceived = Math.max(0, alreadyPaid - alreadyRefunded);
-    const allowedAmount =
-      entryType === "payment"
-        ? Math.max(0, Number(order.total_amount) - netReceived)
-        : netReceived;
-
-    if (entryType === "payment" && order.order_status === "cancelled") {
-      setError("Payments cannot be recorded for a cancelled order.");
-      return;
-    }
-    if (entryType === "refund" && order.order_status !== "cancelled") {
-      setError("A refund can only be recorded after the order has been cancelled.");
-      return;
-    }
-    if (!Number.isFinite(amount) || amount < 0.01 || amount > allowedAmount) {
-      setError(
-        entryType === "payment"
-          ? `Enter an amount from ₱0.01 up to the outstanding balance of ${formatCurrency(allowedAmount)}.`
-          : `Enter an amount from ₱0.01 up to the unrefunded amount of ${formatCurrency(allowedAmount)}.`,
-      );
-      return;
-    }
-    if (!paymentMethod || paymentMethod.length < 2 || paymentMethod.length > 40) {
-      setError("Choose a valid payment method.");
-      return;
-    }
-    if (referenceNumber.length > 100 || remarks.length > 250) {
-      setError("Reference must be 100 characters or fewer and remarks 250 characters or fewer.");
-      return;
-    }
-
-    setSavingPaymentOrderId(orderId);
-    setError(null);
-    setNotice(null);
-
-    const { error: paymentError } = await supabase.from("order_payments").insert({
-      order_id: orderId,
-      entry_type: entryType,
-      amount: Number(amount.toFixed(2)),
-      payment_method: paymentMethod,
-      reference_number: referenceNumber || null,
-      remarks: remarks || null,
-      recorded_by: userId,
-    });
-
-    if (paymentError) {
-      setError(paymentError.message);
-    } else {
-      formElement.reset();
-      setNotice(entryType === "payment" ? "Payment receipt recorded." : "Refund recorded.");
-      await loadData();
-    }
-
-    setSavingPaymentOrderId(null);
-  };
-
-  const renderPaymentEntryForm = (
-    orderId: string,
-    entryType: "payment" | "refund",
-    maximumAmount: number,
-  ) => (
-    <form
-      onSubmit={(event) => void recordOrderPayment(orderId, entryType, event)}
-      className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-4"
-    >
-      <label className="min-w-0 space-y-1.5">
-        <span className="text-sm font-medium">
-          {entryType === "payment" ? "Amount received (₱)" : "Amount refunded (₱)"}
-        </span>
-        <input
-          className={fieldClass}
-          name="amount"
-          type="number"
-          min="0.01"
-          max={maximumAmount.toFixed(2)}
-          step="0.01"
-          inputMode="decimal"
-          required
-        />
-        <span className="block text-xs text-muted-foreground">
-          Maximum {formatCurrency(maximumAmount)}
-        </span>
-      </label>
-      <label className="min-w-0 space-y-1.5">
-        <span className="text-sm font-medium">{entryType === "payment" ? "Payment method" : "Refund method"}</span>
-        <select className={fieldClass} name="payment_method" defaultValue="cash" required>
-          <option value="cash">Cash</option>
-          <option value="bank_transfer">Bank transfer</option>
-          <option value="gcash">GCash</option>
-          <option value="maya">Maya</option>
-          <option value="check">Check</option>
-          <option value="other">Other</option>
-        </select>
-      </label>
-      <label className="min-w-0 space-y-1.5">
-        <span className="text-sm font-medium">Reference number</span>
-        <input className={fieldClass} name="reference_number" maxLength={100} placeholder="Optional" />
-      </label>
-      <label className="min-w-0 space-y-1.5">
-        <span className="text-sm font-medium">Remarks</span>
-        <input className={fieldClass} name="remarks" maxLength={250} placeholder="Optional" />
-      </label>
-      <div className="sm:col-span-2 xl:col-span-4">
-        <button
-          type="submit"
-          className={buttonClass}
-          disabled={savingPaymentOrderId === orderId || maximumAmount <= 0}
-        >
-          {savingPaymentOrderId === orderId
-            ? "Recording..."
-            : entryType === "payment"
-              ? "Record payment"
-              : "Record refund"}
-        </button>
-      </div>
-    </form>
-  );
-
   const changeOrderStatus = async (orderId: string, nextStatus: string) => {
     setError(null);
     setNotice(null);
@@ -1282,9 +1091,9 @@ export function AdminDashboard({
             setAppliedReportRange(nextRange);
           }}
           report={reportData}
-          paymentReport={paymentReportData}
           previousReport={previousReportData}
-          previousPaymentReport={previousPaymentReportData}
+          deliveryPerformance={deliveryPerformance}
+          previousDeliveryPerformance={previousDeliveryPerformance}
           loading={reportLoading}
           onRefresh={refreshReportRange}
         />
@@ -1325,20 +1134,18 @@ export function AdminDashboard({
               <table className="w-full min-w-[720px] border-collapse text-left text-xs">
                 <thead className="bg-[#fbf7f1] text-[#806d59]">
                   <tr>
-                    <th className="px-5 py-3 font-medium">Transaction ID</th><th className="px-4 py-3 font-medium">Customer</th><th className="px-4 py-3 font-medium">Date</th><th className="px-4 py-3 font-medium">Amount</th><th className="px-4 py-3 font-medium">Payment status</th><th className="px-4 py-3 font-medium">Action</th>
+                    <th className="px-5 py-3 font-medium">Order number</th><th className="px-4 py-3 font-medium">Customer</th><th className="px-4 py-3 font-medium">Date</th><th className="px-4 py-3 font-medium">Order total</th><th className="px-4 py-3 font-medium">Order status</th><th className="px-4 py-3 font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f0e5d8]">
                   {recentOrders.map((order) => {
-                    const payment = payments.find((item) => item.order_id === order.order_id && item.entry_type === "payment");
-                    const paid = Boolean(payment);
                     return (
                       <tr key={order.order_id} className="text-[#594632]">
                         <td className="whitespace-nowrap px-5 py-4 font-medium text-[#382515]">#{order.order_no}</td>
                         <td className="px-4 py-4">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
                         <td className="whitespace-nowrap px-4 py-4">{formatDate(order.order_date)}</td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums">{formatCurrency(order.total_amount)}</td>
-                        <td className="px-4 py-4"><span className={"rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (paid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800")}>{paid ? "Recorded" : "Unpaid"}</span></td>
+                        <td className="px-4 py-4"><StatusBadge status={order.order_status} /></td>
                         <td className="px-4 py-4"><button type="button" onClick={() => setSection("orders")} className="font-semibold text-[#955b29] hover:underline">View details →</button></td>
                       </tr>
                     );
@@ -1902,7 +1709,7 @@ export function AdminDashboard({
     <div className="space-y-4">
       <SectionHeading
         title="Orders"
-        description="Review order processing, record payments received, record refunds, and see each balance."
+        description="Review customer orders, order totals, product quantities, and processing status."
       />
       {orders.length === 0 ? (
         <EmptyState>No customer orders have been placed.</EmptyState>
@@ -1911,28 +1718,7 @@ export function AdminDashboard({
           {orders.map((order) => {
             const customer = customerForOrder(order);
             const lines = orderDetails.filter((detail) => detail.order_id === order.order_id);
-            const orderPayments = payments.filter((payment) => payment.order_id === order.order_id);
-            const totalPaid = orderPayments
-              .filter((payment) => payment.entry_type === "payment")
-              .reduce((total, payment) => total + Number(payment.amount), 0);
-            const totalRefunded = orderPayments
-              .filter((payment) => payment.entry_type === "refund")
-              .reduce((total, payment) => total + Number(payment.amount), 0);
-            const netReceived = Math.max(0, totalPaid - totalRefunded);
-            const balance = Math.max(0, Number(order.total_amount) - netReceived);
-            const refundDue = Math.max(0, totalPaid - totalRefunded);
-            const paymentStatus =
-              order.order_status === "cancelled"
-                ? refundDue > 0
-                  ? "refund_due"
-                  : totalRefunded > 0
-                    ? "refunded"
-                    : "cancelled"
-                : balance <= 0
-                  ? "paid"
-                  : netReceived > 0
-                    ? "partially_paid"
-                    : "unpaid";
+            const delivery = deliveries.find((item) => item.order_id === order.order_id);
             const closed = ["delivered", "cancelled"].includes(order.order_status);
 
             return (
@@ -1956,96 +1742,26 @@ export function AdminDashboard({
                         <span>
                           {line.quantity} × {products.find((product) => product.product_id === line.product_id)?.product_name ?? "Product"}
                         </span>
-                        <span className="shrink-0">{formatCurrency(line.subtotal ?? 0)}</span>
+                        <span className="shrink-0">{formatCurrency(line.subtotal ?? line.unit_price * line.quantity)}</span>
                       </li>
                     ))}
                   </ul>
                 ) : null}
 
-                <section className="mt-4 space-y-3 rounded-lg border border-border bg-muted/20 p-3 sm:p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold">Payment ledger</h3>
-                    <StatusBadge status={paymentStatus} />
+                <div className="mt-4 grid gap-3 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Items in order</p>
+                    <p className="mt-1 font-semibold tabular-nums">{lines.reduce((sum, line) => sum + line.quantity, 0)}</p>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {[
-                      { label: "Order total", amount: Number(order.total_amount) },
-                      { label: "Payments received", amount: totalPaid },
-                      { label: "Refunds recorded", amount: totalRefunded },
-                      {
-                        label: order.order_status === "cancelled" ? "Refund still due" : "Outstanding balance",
-                        amount: order.order_status === "cancelled" ? refundDue : balance,
-                      },
-                    ].map((item) => (
-                      <div key={item.label}>
-                        <p className="text-xs text-muted-foreground">{item.label}</p>
-                        <p className="mt-1 font-semibold tabular-nums">{formatCurrency(item.amount)}</p>
-                      </div>
-                    ))}
+                  <div>
+                    <p className="text-xs text-muted-foreground">Order total</p>
+                    <p className="mt-1 font-semibold tabular-nums">{formatCurrency(order.total_amount)}</p>
                   </div>
-
-                  {orderPayments.length > 0 ? (
-                    <div className="space-y-2 border-t border-border pt-3">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Payment and refund history
-                      </p>
-                      {orderPayments.map((entry) => (
-                        <div
-                          key={entry.payment_id}
-                          className="flex flex-col gap-1 text-sm sm:flex-row sm:items-start sm:justify-between"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-medium">
-                              {entry.entry_type === "refund" ? "Refund" : "Payment"}
-                              {" · "}{entry.payment_method.replaceAll("_", " ")}
-                              {entry.reference_number ? " · " + entry.reference_number : ""}
-                            </p>
-                            <p className="break-words text-xs text-muted-foreground">
-                              {formatDate(entry.payment_date)}
-                              {entry.remarks ? " · " + entry.remarks : ""}
-                            </p>
-                          </div>
-                          <strong className={"shrink-0 tabular-nums " + (entry.entry_type === "refund" ? "text-amber-700 dark:text-amber-300" : "")}>
-                            {entry.entry_type === "refund" ? "−" : "+"}{formatCurrency(entry.amount)}
-                          </strong>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      No payment entries have been recorded for this order.
-                    </p>
-                  )}
-
-                  {order.order_status === "cancelled" ? (
-                    refundDue > 0 ? (
-                      <>
-                        <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-                          Record the amount actually returned to the customer. The original payment receipt remains in the ledger.
-                        </p>
-                        {renderPaymentEntryForm(order.order_id, "refund", refundDue)}
-                      </>
-                    ) : (
-                      <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-                        This order is cancelled and has no remaining refund due.
-                      </p>
-                    )
-                  ) : balance > 0 ? (
-                    <>
-                      <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-                        Record only amounts actually received by the company. Partial payments are supported.
-                      </p>
-                      {renderPaymentEntryForm(order.order_id, "payment", balance)}
-                    </>
-                  ) : (
-                    <p className="border-t border-border pt-3 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                      Paid in full. The outstanding balance is zero.
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    This ledger records receipts and refunds entered by the Administrator. It does not process online payments.
-                  </p>
-                </section>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Delivery status</p>
+                    <p className="mt-1 font-semibold">{delivery ? delivery.delivery_status.replaceAll("_", " ") : "Not assigned"}</p>
+                  </div>
+                </div>
 
                 {!closed ? (
                   <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2072,7 +1788,6 @@ export function AdminDashboard({
       )}
     </div>
   );
-
   const activeDeliveryCount = deliveries.filter((delivery) =>
     ["pending", "assigned", "in_transit"].includes(delivery.delivery_status),
   ).length;
@@ -2494,7 +2209,7 @@ export function AdminDashboard({
   const removeAccountAccess = async (profile: Profile) => {
     const roleLabel = profile.role === "delivery" ? "delivery personnel" : "customer";
     const confirmed = window.confirm(
-      `Remove login access for ${profile.username} (${roleLabel})? They will no longer be able to sign in. Historical orders, deliveries, payments, and audit records will be retained.`,
+      `Remove login access for ${profile.username} (${roleLabel})? They will no longer be able to sign in. Historical orders, deliveries, and audit records will be retained.`,
     );
     if (!confirmed) return;
 
@@ -2665,10 +2380,6 @@ export function AdminDashboard({
       1,
       ...(report?.daily_order_values ?? []).map((item) => item.order_value),
     );
-    const maximumDailyCollection = Math.max(
-      1,
-      ...(paymentReportData?.daily_collections ?? []).map((item) => Number(item.amount_collected)),
-    );
 
     return (
       <div className="space-y-6">
@@ -2758,7 +2469,7 @@ export function AdminDashboard({
           <EmptyState>Calculating report from recorded orders, inventory, and deliveries...</EmptyState>
         ) : report ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[
                 {
                   label: "Order value · excluding cancelled",
@@ -2769,9 +2480,6 @@ export function AdminDashboard({
                   value: formatCurrency(report.orders.delivered_order_value),
                 },
                 {
-                  label: "Net collected",
-                  value: formatCurrency(paymentReportData?.net_collected ?? 0),
-                },
                 {
                   label: "Orders placed",
                   value: String(report.orders.total_count),
@@ -2789,7 +2497,7 @@ export function AdminDashboard({
             </div>
 
             <p className="text-xs leading-5 text-muted-foreground">
-              Report period: {report.period.start_date} to {report.period.end_date}. Order value is based on submitted order totals. Net collections equal manually recorded receipts less manually recorded refunds during the period; no online payment gateway is connected. Cancelled orders are excluded from the primary order value and product ranking.
+              Report period: {report.period.start_date} to {report.period.end_date}. Order value is based on submitted order totals. Recorded sales are based on orders marked delivered. Cancelled orders are excluded from the primary order value and product ranking.
             </p>
 
             <section className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -2833,27 +2541,17 @@ export function AdminDashboard({
               )}
             </section>
 
-            <section className="space-y-4 rounded-xl border border-border bg-card p-4">
+            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
               <SectionHeading
-                title="Payment collections and refunds"
-                description="Receipts and refunds manually entered by the Administrator during the selected period, separate from order value."
+                title="Delivery performance"
+                description="Delivery records and completion performance for the selected period."
               />
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {[
-                  { label: "Receipts", value: paymentReportData?.payment_count ?? 0 },
-                  { label: "Refunds", value: paymentReportData?.refund_count ?? 0 },
-                  {
-                    label: "Total collected",
-                    value: formatCurrency(paymentReportData?.total_collected ?? 0),
-                  },
-                  {
-                    label: "Total refunded",
-                    value: formatCurrency(paymentReportData?.total_refunded ?? 0),
-                  },
-                  {
-                    label: "Net collected",
-                    value: formatCurrency(paymentReportData?.net_collected ?? 0),
-                  },
+                  { label: "Total deliveries", value: deliveryPerformance?.total_count ?? 0 },
+                  { label: "Delivered", value: deliveryPerformance?.delivered_count ?? 0 },
+                  { label: "Unassigned", value: deliveryPerformance?.unassigned_count ?? 0 },
+                  { label: "On-time rate", value: `${Number(deliveryPerformance?.on_time_rate ?? 0).toFixed(1)}%` },
                 ].map((item) => (
                   <div key={item.label} className="rounded-lg bg-muted/50 p-3">
                     <p className="text-xs text-muted-foreground">{item.label}</p>
@@ -2861,68 +2559,16 @@ export function AdminDashboard({
                   </div>
                 ))}
               </div>
-
-              {paymentReportData && paymentReportData.by_method.length > 0 ? (
-                <div className="grid gap-4 xl:grid-cols-2">
-                  <div className="space-y-2">
-                    <h3 className="text-sm font-semibold">By payment method</h3>
-                    {paymentReportData.by_method.map((item) => (
-                      <div key={item.method + "-" + item.entry_type} className="flex items-center justify-between gap-3 border-b border-border py-2 text-sm last:border-0">
-                        <span className="min-w-0">
-                          <span className="capitalize">{item.method.replaceAll("_", " ")}</span>
-                          <span className="ml-2 text-xs text-muted-foreground">
-                            {item.entry_type === "refund" ? "Refund" : "Payment"}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-right tabular-nums">
-                          <strong>{formatCurrency(item.amount)}</strong>
-                          <span className="ml-2 text-xs text-muted-foreground">
-                            {item.transaction_count} entry/entries
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="space-y-2">
-                    <h3 className="text-sm font-semibold">Daily collections</h3>
-                    {paymentReportData.daily_collections.length === 0 ? (
-                      <EmptyState>No payment receipts were recorded during this period.</EmptyState>
-                    ) : (
-                      <div className="overflow-x-auto pb-2">
-                        <div className="flex h-40 min-w-max items-end gap-2">
-                          {paymentReportData.daily_collections.map((day) => {
-                            const amount = Number(day.amount_collected);
-                            const barHeight =
-                              amount > 0 ? Math.max(4, (amount / maximumDailyCollection) * 100) : 0;
-                            return (
-                              <div
-                                key={day.date}
-                                className="flex h-full w-12 flex-col items-center justify-end gap-2"
-                                title={`${day.date}: ${formatCurrency(amount)} · ${day.payment_count} receipts`}
-                              >
-                                <span className="text-[10px] tabular-nums text-muted-foreground">
-                                  {amount > 0 ? formatCurrency(amount) : ""}
-                                </span>
-                                <div className="flex h-24 w-full items-end rounded-t bg-muted">
-                                  <div
-                                    className="w-full rounded-t bg-primary"
-                                    style={{ height: `${barHeight}%` }}
-                                  />
-                                </div>
-                                <span className="text-[10px] text-muted-foreground">
-                                  {day.date.slice(8, 10)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+              {deliveryPerformance?.status_breakdown.length ? (
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {deliveryPerformance.status_breakdown.map((item) => (
+                    <div key={item.status} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
+                      <span className="capitalize">{item.status.replaceAll("_", " ")}</span>
+                      <strong className="tabular-nums">{item.count}</strong>
+                    </div>
+                  ))}
                 </div>
-              ) : (
-                <EmptyState>No payment receipts have been recorded during this period.</EmptyState>
-              )}
+              ) : <EmptyState>No delivery records were recorded during this period.</EmptyState>}
             </section>
 
             <div className="grid gap-4 xl:grid-cols-2">
