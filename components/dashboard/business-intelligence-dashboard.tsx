@@ -1458,7 +1458,7 @@ export function BusinessIntelligenceDashboard({
           })),
           (value) => String(value),
           "bg-[#6b8c72]",
-        )}        )}
+        )}
       </div>
 
       <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
