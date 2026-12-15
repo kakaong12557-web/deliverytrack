@@ -507,61 +507,6 @@ export type Database = {
           },
         ]
       }
-      order_payments: {
-        Row: {
-          amount: number
-          created_at: string
-          entry_type: string
-          order_id: string
-          payment_date: string
-          payment_id: string
-          payment_method: string
-          recorded_by: string
-          reference_number: string | null
-          remarks: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          amount: number
-          created_at?: string
-          entry_type?: string
-          order_id: string
-          payment_date?: string
-          payment_id?: string
-          payment_method: string
-          recorded_by: string
-          reference_number?: string | null
-          remarks?: string | null
-        }
-        Update: {
-          amount?: number
-          created_at?: string
-          entry_type?: string
-          order_id?: string
-          payment_date?: string
-          payment_id?: string
-          payment_method?: string
-          recorded_by?: string
-          reference_number?: string | null
-          remarks?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "order_payments_order_id_fkey"
-            columns: ["order_id"]
-            isOneToOne: false
-            referencedRelation: "customer_orders"
-            referencedColumns: ["order_id"]
-          },
-          {
-            foreignKeyName: "order_payments_recorded_by_fkey"
-            columns: ["recorded_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       product_categories: {
         Row: {
           category_id: string
