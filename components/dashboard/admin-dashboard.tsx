@@ -2480,7 +2480,6 @@ export function AdminDashboard({
                   value: formatCurrency(report.orders.delivered_order_value),
                 },
                 {
-                {
                   label: "Orders placed",
                   value: String(report.orders.total_count),
                 },
