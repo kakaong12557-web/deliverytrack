@@ -1066,14 +1066,14 @@ export function AdminDashboard({
       <div className="space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#382515] sm:text-[28px]">Operations overview</h1>
-            <p className="mt-1 text-sm text-[#8a7865]">Hawaiian-Philippine Company <span className="px-1.5">•</span> Talisay City, Negros Occidental</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">Operations overview</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Hawaiian-Philippine Company <span className="px-1.5">•</span> Talisay City, Negros Occidental</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setSection("reports")} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#e8d7c2] bg-white px-4 text-sm font-medium text-[#5f4934] hover:bg-[#fbf6ef]">
-              Detailed reports <span className="ml-2 text-[#9b7955]">↗</span>
+            <button type="button" onClick={() => setSection("reports")} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-card px-4 text-sm font-medium text-card-foreground hover:bg-accent">
+              Detailed reports <span className="ml-2 text-muted-foreground">↗</span>
             </button>
-            <button type="button" onClick={() => setSection("orders")} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#8a572b] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#754720]">
+            <button type="button" onClick={() => setSection("orders")} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
               Create order
             </button>
           </div>
@@ -1098,55 +1098,55 @@ export function AdminDashboard({
           onRefresh={refreshReportRange}
         />
 
-        <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+        <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-[#382515]">Stock attention</h2>
-              <p className="mt-1 text-xs text-[#8a7865]">{lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} need replenishment</p>
+              <h2 className="text-base font-semibold text-foreground">Stock attention</h2>
+              <p className="mt-1 text-xs text-muted-foreground">{lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} need replenishment</p>
             </div>
-            <button type="button" onClick={() => setSection("inventory")} className="shrink-0 text-xs font-semibold text-[#955b29] hover:underline">View inventory →</button>
+            <button type="button" onClick={() => setSection("inventory")} className="shrink-0 text-xs font-semibold text-primary hover:underline">View inventory →</button>
           </div>
           {stockAttention.length ? (
             <div className="mt-3 grid gap-2 sm:grid-cols-3">
               {stockAttention.map((product) => {
                 const out = product.current_stock === 0;
                 return (
-                  <div key={product.product_id} className="flex items-center justify-between gap-3 rounded-lg border border-[#f0e5d8] p-3">
+                  <div key={product.product_id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#493421]">{product.product_name}</p>
-                      <p className="mt-1 text-xs text-[#8a7865]">{product.current_stock} units remaining</p>
+                      <p className="truncate text-sm font-medium text-card-foreground">{product.product_name}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{product.current_stock} units remaining</p>
                     </div>
-                    <span className={"shrink-0 rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (out ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800")}>{out ? "Out of stock" : "Low stock"}</span>
+                    <span className={"shrink-0 rounded-md px-2.5 py-1.5 text-[10px] font-semibold " + (out ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200")}>{out ? "Out of stock" : "Low stock"}</span>
                   </div>
                 );
               })}
             </div>
-          ) : <div className="py-6 text-center text-sm text-[#8a7865]">All active products are above their reorder levels.</div>}
+          ) : <div className="py-6 text-center text-sm text-muted-foreground">All active products are above their reorder levels.</div>}
         </section>
 
-        <section className="overflow-hidden rounded-xl border border-[#ead9c5] bg-white">
+        <section className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
-            <h2 className="text-base font-semibold text-[#382515]">Recent transactions</h2>
-            <button type="button" onClick={() => setSection("orders")} className="text-xs font-semibold text-[#955b29] hover:underline">View all transactions →</button>
+            <h2 className="text-base font-semibold text-foreground">Recent transactions</h2>
+            <button type="button" onClick={() => setSection("orders")} className="text-xs font-semibold text-primary hover:underline">View all transactions →</button>
           </div>
           {recentOrders.length ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] border-collapse text-left text-xs">
-                <thead className="bg-[#fbf7f1] text-[#806d59]">
+                <thead className="bg-muted/70 text-muted-foreground">
                   <tr>
                     <th className="px-5 py-3 font-medium">Order number</th><th className="px-4 py-3 font-medium">Customer</th><th className="px-4 py-3 font-medium">Date</th><th className="px-4 py-3 font-medium">Order total</th><th className="px-4 py-3 font-medium">Order status</th><th className="px-4 py-3 font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#f0e5d8]">
+                <tbody className="divide-y divide-border">
                   {recentOrders.map((order) => {
                     return (
-                      <tr key={order.order_id} className="text-[#594632]">
-                        <td className="whitespace-nowrap px-5 py-4 font-medium text-[#382515]">#{order.order_no}</td>
+                      <tr key={order.order_id} className="text-card-foreground">
+                        <td className="whitespace-nowrap px-5 py-4 font-medium text-foreground">#{order.order_no}</td>
                         <td className="px-4 py-4">{customerForOrder(order)?.customer_name ?? "Customer"}</td>
                         <td className="whitespace-nowrap px-4 py-4">{formatDate(order.order_date)}</td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums">{formatCurrency(order.total_amount)}</td>
                         <td className="px-4 py-4"><StatusBadge status={order.order_status} /></td>
-                        <td className="px-4 py-4"><button type="button" onClick={() => setSection("orders")} className="font-semibold text-[#955b29] hover:underline">View details →</button></td>
+                        <td className="px-4 py-4"><button type="button" onClick={() => setSection("orders")} className="font-semibold text-primary hover:underline">View details →</button></td>
                       </tr>
                     );
                   })}
@@ -1154,7 +1154,7 @@ export function AdminDashboard({
               </table>
             </div>
           ) : <div className="px-5 pb-5"><EmptyState>No transactions have been recorded yet.</EmptyState></div>}
-          <div className="flex flex-wrap justify-between gap-2 border-t border-[#f0e5d8] px-5 py-3 text-[10px] text-[#8a7865]">
+          <div className="flex flex-wrap justify-between gap-2 border-t border-border px-5 py-3 text-[10px] text-muted-foreground">
             <span>{totalStockUnits.toLocaleString()} units on hand · {deliveries.filter((item) => !["delivered", "failed", "cancelled"].includes(item.delivery_status)).length} active deliveries</span>
             <span>Live system data · Philippine Standard Time (UTC+8)</span>
           </div>

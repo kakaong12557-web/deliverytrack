@@ -154,10 +154,10 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
       aria-labelledby="customer-delivery-progress-title"
       className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
     >
-      <div className="border-b border-border bg-gradient-to-r from-[#fbf5ec] via-card to-card px-4 py-4 sm:px-5">
+      <div className="border-b border-border bg-gradient-to-r from-muted via-card to-card px-4 py-4 sm:px-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#ead9c5] bg-white text-[#8a572b] shadow-sm">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-primary shadow-sm">
               <Truck size={21} strokeWidth={1.8} />
             </span>
             <div className="min-w-0">
@@ -176,8 +176,8 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
               (delivered
                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                 : exception
-                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                  : "border-[#ead9c5] bg-[#fbf3e8] text-[#80512d]")
+                  ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                  : "border-border bg-muted text-foreground")
             }
           >
             <CurrentIcon size={14} />
@@ -185,7 +185,7 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
           </span>
         </div>
 
-        <div className="mt-4 rounded-xl border border-[#ead9c5]/80 bg-white/80 p-3 sm:p-3.5">
+        <div className="mt-4 rounded-xl border border-border/80 bg-card/80 p-3 sm:p-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-foreground">{current.description}</p>
@@ -197,12 +197,12 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
                     : "We’ll show the next update here as soon as it is recorded."}
               </p>
             </div>
-            <span className="shrink-0 rounded-md bg-[#f7eee3] px-2 py-1 text-[10px] font-semibold text-[#80512d]">
+            <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-[10px] font-semibold text-foreground">
               {events.length} update{events.length === 1 ? "" : "s"}
             </span>
           </div>
           <div
-            className="mt-3 h-2 overflow-hidden rounded-full bg-[#eee5da]"
+            className="mt-3 h-2 overflow-hidden rounded-full bg-muted"
             role="progressbar"
             aria-label="Delivery progress"
             aria-valuemin={0}
@@ -256,7 +256,7 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
                 {index < events.length - 1 ? (
                   <span
                     aria-hidden="true"
-                    className="absolute left-[19px] top-10 bottom-0 w-px bg-gradient-to-b from-[#b99168] to-[#e9e0d6]"
+                    className="absolute left-[19px] top-10 bottom-0 w-px bg-gradient-to-b from-[#b99168] to-border"
                   />
                 ) : null}
 
@@ -268,8 +268,8 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
                         ? "border-amber-300 bg-amber-50 text-amber-800 shadow-[0_0_0_4px_rgba(217,119,6,0.10)]"
                         : delivered
                           ? "border-emerald-300 bg-emerald-50 text-emerald-700 shadow-[0_0_0_4px_rgba(16,185,129,0.10)]"
-                          : "border-[#a9794b] bg-[#f8eee1] text-[#80512d] shadow-[0_0_0_4px_rgba(138,87,43,0.10)]"
-                      : "border-[#e6d9ca] bg-[#fbf8f4] text-[#876344]")
+                          : "border-primary/60 bg-accent text-accent-foreground shadow-[0_0_0_4px_rgba(138,87,43,0.10)]"
+                      : "border-border bg-card text-muted-foreground")
                   }
                 >
                   {completed && !isException ? (
@@ -287,7 +287,7 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
                         ? "border-amber-200 bg-amber-50/60"
                         : delivered
                           ? "border-emerald-200 bg-emerald-50/50"
-                          : "border-[#e5cfb5] bg-[#fcf7f0]"
+                          : "border-border bg-muted/40"
                       : "border-border bg-card")
                   }
                 >
@@ -295,7 +295,7 @@ export function CustomerDeliveryProgress({ orderDate, delivery, history }: Props
                     <div className="flex min-w-0 items-center gap-2">
                       <p className="text-sm font-semibold capitalize text-foreground">{event.label}</p>
                       {isCurrent ? (
-                        <span className="rounded-full bg-white/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#80512d]">
+                        <span className="rounded-full bg-card px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-foreground">
                           Latest update
                         </span>
                       ) : null}

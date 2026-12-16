@@ -1098,9 +1098,9 @@ export function BusinessIntelligenceDashboard({
     if (drawerMetric === "sales" && salesDetail) {
       const line = salesDetail.line;
       return (
-        <div className="rounded-xl border border-[#ead9c5] bg-[#fbf7f1] p-4">
-          <h4 className="font-semibold text-[#382515]">Delivered sales transaction</h4>
-          <p className="mt-1 text-xs text-[#8a7865]">{salesDetail.customer?.customer_name ?? "Customer"} · {formatDate(salesDetail.order.order_date)}</p>
+        <div className="rounded-xl border border-border bg-muted/60 p-4">
+          <h4 className="font-semibold text-card-foreground">Delivered sales transaction</h4>
+          <p className="mt-1 text-xs text-muted-foreground">{salesDetail.customer?.customer_name ?? "Customer"} · {formatDate(salesDetail.order.order_date)}</p>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
             {[
               ["Transaction ID", line.order_detail_id],
@@ -1113,7 +1113,7 @@ export function BusinessIntelligenceDashboard({
               ["Subtotal", formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))],
               ["Order status", statusLabel(salesDetail.order.order_status)],
             ].map(([label, value]) => (
-              <div key={label}><dt className="text-xs text-[#8a7865]">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>
+              <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>
             ))}
           </dl>
         </div>
@@ -1123,17 +1123,17 @@ export function BusinessIntelligenceDashboard({
       const order = orderDetail.order;
       return (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#ead9c5] bg-[#fbf7f1] p-4">
+          <div className="rounded-xl border border-border bg-muted/60 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="font-semibold text-[#382515]">Order #{order.order_no}</h4>
-                <p className="mt-1 text-xs text-[#8a7865]">{orderDetail.customer?.customer_name ?? "Customer"} · {formatDate(order.order_date)}</p>
-                <p className="mt-1 text-xs text-[#8a7865]">{orderDetail.customer?.contact_number ?? "Contact not provided"}</p>
+                <h4 className="font-semibold text-card-foreground">Order #{order.order_no}</h4>
+                <p className="mt-1 text-xs text-muted-foreground">{orderDetail.customer?.customer_name ?? "Customer"} · {formatDate(order.order_date)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{orderDetail.customer?.contact_number ?? "Contact not provided"}</p>
               </div>
-              <span className="rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-[#694a2e]">{statusLabel(order.order_status)}</span>
+              <span className="rounded-md bg-card px-2.5 py-1 text-xs font-semibold text-card-foreground">{statusLabel(order.order_status)}</span>
             </div>
             <p className="mt-3 text-xl font-semibold tabular-nums">{formatCurrency(Number(order.total_amount))}</p>
-            <p className="mt-1 text-xs text-[#8a7865]">Total value of the products included in this order.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Total value of the products included in this order.</p>
           </div>
           <div className="overflow-x-auto rounded-xl border border-border">
             <table className="w-full min-w-[520px] text-left text-sm">
@@ -1181,22 +1181,22 @@ export function BusinessIntelligenceDashboard({
     <button
       type="button"
       onClick={onClick}
-      className="group min-w-0 rounded-xl border border-[#ead9c5] bg-white p-4 text-left shadow-[0_1px_2px_rgba(70,45,20,0.03)] transition duration-200 hover:-translate-y-0.5 hover:border-[#d5b690] hover:shadow-[0_8px_22px_rgba(70,45,20,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9b622d] motion-reduce:transform-none motion-reduce:transition-none"
+      className="group min-w-0 rounded-xl border border-border bg-card p-4 text-left shadow-[0_1px_2px_rgba(70,45,20,0.03)] transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[0_8px_22px_rgba(70,45,20,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none"
       aria-label={"Open " + title + " details"}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-[#8a7865]">{title}</p>
-        <span className="grid size-9 place-items-center rounded-lg bg-[#fbf3e8] text-[#8a572b]">{icon}</span>
+        <p className="text-sm text-muted-foreground">{title}</p>
+        <span className="grid size-9 place-items-center rounded-lg bg-muted text-primary">{icon}</span>
       </div>
       {loading ? (
-        <div className="mt-3 h-8 w-32 animate-pulse rounded-md bg-[#f1e8dc]" />
+        <div className="mt-3 h-8 w-32 animate-pulse rounded-md bg-muted" />
       ) : (
-        <p className="mt-3 text-[25px] font-semibold leading-tight tracking-tight text-[#382515] tabular-nums">{value}</p>
+        <p className="mt-3 text-[25px] font-semibold leading-tight tracking-tight text-card-foreground tabular-nums">{value}</p>
       )}
-      <p className="mt-2 text-xs text-[#a06a37]">{note}</p>
+      <p className="mt-2 text-xs text-primary">{note}</p>
       <div className="mt-3 flex items-center justify-between gap-2">
-        <p className="text-[11px] text-[#8a7865]">{comparison}</p>
-        <span className="text-xs font-semibold text-[#8a572b] transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none">View details →</span>
+        <p className="text-[11px] text-muted-foreground">{comparison}</p>
+        <span className="text-xs font-semibold text-primary transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none">View details →</span>
       </div>
     </button>
   );
@@ -1206,18 +1206,18 @@ export function BusinessIntelligenceDashboard({
     description: string,
     items: Array<{ label: string; value: number; note?: string; onClick?: () => void }>,
     formatter: (value: number) => string,
-    tint = "bg-[#8a572b]",
+    tint = "bg-primary",
   ) => {
     const max = Math.max(1, ...items.map((item) => item.value));
     return (
-      <section className="min-w-0 rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+      <section className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="mb-4">
-          <h3 className="font-semibold text-[#382515]">{title}</h3>
-          <p className="mt-1 text-xs text-[#8a7865]">{description}</p>
+          <h3 className="font-semibold text-card-foreground">{title}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
         </div>
         {loading ? (
           <div className="flex h-48 items-end gap-3">
-            {[42, 65, 34, 78, 52, 90, 61].map((height, index) => <div key={index} className="h-full flex-1 rounded-t bg-[#f1e8dc] animate-pulse" style={{ maxHeight: height + "%" }} />)}
+            {[42, 65, 34, 78, 52, 90, 61].map((height, index) => <div key={index} className="h-full flex-1 rounded-t bg-muted animate-pulse" style={{ maxHeight: height + "%" }} />)}
           </div>
         ) : items.length ? (
           <div className="flex h-48 min-w-0 items-end gap-2 overflow-x-auto pb-1">
@@ -1228,13 +1228,13 @@ export function BusinessIntelligenceDashboard({
                 title={item.label + ": " + formatter(item.value) + (item.note ? " · " + item.note : "")}
                 onClick={item.onClick}
                 disabled={!item.onClick}
-                className="group flex h-full min-w-8 flex-1 flex-col items-center justify-end gap-2 rounded-md px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9b622d] disabled:cursor-default"
+                className="group flex h-full min-w-8 flex-1 flex-col items-center justify-end gap-2 rounded-md px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
               >
-                <span className="max-w-full truncate text-[9px] tabular-nums text-[#80664d] group-hover:font-semibold">{formatter(item.value)}</span>
-                <span className="flex h-32 w-full items-end rounded-t bg-[#f3ece3]">
+                <span className="max-w-full truncate text-[9px] tabular-nums text-muted-foreground group-hover:font-semibold">{formatter(item.value)}</span>
+                <span className="flex h-32 w-full items-end rounded-t bg-muted">
                   <span className={"w-full rounded-t transition-[height] duration-200 group-hover:brightness-110 motion-reduce:transition-none " + tint} style={{ height: item.value > 0 ? Math.max(4, (item.value / max) * 100) + "%" : "0%" }} />
                 </span>
-                <span className="max-w-full truncate text-[9px] text-[#8a7865] group-hover:text-[#382515]">{item.label}</span>
+                <span className="max-w-full truncate text-[9px] text-muted-foreground group-hover:text-card-foreground">{item.label}</span>
               </button>
             ))}
           </div>
@@ -1276,28 +1276,28 @@ export function BusinessIntelligenceDashboard({
 
   return (
     <div className="space-y-5">
-      <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <CalendarDays size={18} className="text-[#8a572b]" />
-              <h2 className="font-semibold text-[#382515]">Business intelligence</h2>
-              <span className={"rounded-full px-2 py-1 text-[10px] font-semibold " + (liveStatus === "live" ? "bg-emerald-50 text-emerald-700" : liveStatus === "connecting" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600")}>
+              <CalendarDays size={18} className="text-primary" />
+              <h2 className="font-semibold text-card-foreground">Business intelligence</h2>
+              <span className={"rounded-full px-2 py-1 text-[10px] font-semibold " + (liveStatus === "live" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : liveStatus === "connecting" ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200")}>
                 {liveStatus === "live" ? "Live updates" : liveStatus === "connecting" ? "Connecting" : "Auto-refresh fallback"}
               </span>
               {backgroundRefreshing ? (
-                <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[#8a7865]">
+                <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
                   <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" />
                   Updating
                 </span>
               ) : null}
             </div>
-            <p className="mt-1 text-xs text-[#8a7865]">Philippine time · {periodLabel} · Values in PHP</p>
+            <p className="mt-1 text-xs text-muted-foreground">Philippine time · {periodLabel} · Values in PHP</p>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[160px_145px_145px_auto]">
             <label className="space-y-1">
-              <span className="text-[11px] font-medium text-[#806d59]">Quick range</span>
-              <select className="min-h-10 w-full rounded-lg border border-[#e8d7c2] bg-white px-3 text-sm" value={preset} onChange={(event) => applyPreset(event.target.value as RangePreset)}>
+              <span className="text-[11px] font-medium text-muted-foreground">Quick range</span>
+              <select className="min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground" value={preset} onChange={(event) => applyPreset(event.target.value as RangePreset)}>
                 <option value="today">Today</option>
                 <option value="yesterday">Yesterday</option>
                 <option value="thisWeek">This Week</option>
@@ -1310,14 +1310,14 @@ export function BusinessIntelligenceDashboard({
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] font-medium text-[#806d59]">From</span>
-              <input className="min-h-10 w-full rounded-lg border border-[#e8d7c2] bg-white px-3 text-sm" type="date" value={range.startDate} max={range.endDate} onChange={(event) => { setPreset("custom"); onRangeChange({ startDate: event.target.value, endDate: range.endDate }); }} />
+              <span className="text-[11px] font-medium text-muted-foreground">From</span>
+              <input className="min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground" type="date" value={range.startDate} max={range.endDate} onChange={(event) => { setPreset("custom"); onRangeChange({ startDate: event.target.value, endDate: range.endDate }); }} />
             </label>
             <label className="space-y-1">
-              <span className="text-[11px] font-medium text-[#806d59]">To</span>
-              <input className="min-h-10 w-full rounded-lg border border-[#e8d7c2] bg-white px-3 text-sm" type="date" value={range.endDate} min={range.startDate} onChange={(event) => { setPreset("custom"); onRangeChange({ startDate: range.startDate, endDate: event.target.value }); }} />
+              <span className="text-[11px] font-medium text-muted-foreground">To</span>
+              <input className="min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground" type="date" value={range.endDate} min={range.startDate} onChange={(event) => { setPreset("custom"); onRangeChange({ startDate: range.startDate, endDate: event.target.value }); }} />
             </label>
-            <button type="button" onClick={clearFilters} className="self-end rounded-lg border border-[#e8d7c2] px-3 py-2 text-xs font-semibold text-[#745438] transition-colors hover:bg-[#fbf6ef] motion-reduce:transition-none">
+            <button type="button" onClick={clearFilters} className="self-end rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent motion-reduce:transition-none">
               Clear filters
             </button>
           </div>
@@ -1327,10 +1327,10 @@ export function BusinessIntelligenceDashboard({
       {loading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((item) => (
-            <div key={item} className="rounded-xl border border-[#ead9c5] bg-white p-4">
-              <div className="h-4 w-28 animate-pulse rounded bg-[#f1e8dc]" />
-              <div className="mt-4 h-8 w-36 animate-pulse rounded bg-[#f1e8dc]" />
-              <div className="mt-3 h-3 w-44 animate-pulse rounded bg-[#f1e8dc]" />
+            <div key={item} className="rounded-xl border border-border bg-card p-4">
+              <div className="h-4 w-28 animate-pulse rounded bg-muted" />
+              <div className="mt-4 h-8 w-36 animate-pulse rounded bg-muted" />
+              <div className="mt-3 h-3 w-44 animate-pulse rounded bg-muted" />
             </div>
           ))}
         </div>
@@ -1372,18 +1372,18 @@ export function BusinessIntelligenceDashboard({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
           Dashboard metrics could not be loaded. Use Refresh to retry, or open Reports to see the detailed error.
           <button type="button" onClick={() => void onRefresh({ silent: false })} className="ml-3 inline-flex items-center gap-1 font-semibold underline"><RefreshCw size={13} /> Refresh</button>
         </div>
       )}
 
-      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ead9c5] bg-white px-4 py-3">
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
         <div>
-          <p className="text-sm font-semibold text-[#382515]">Trend interval</p>
-          <p className="text-xs text-[#8a7865]">Applies to sales and order value charts.</p>
+          <p className="text-sm font-semibold text-card-foreground">Trend interval</p>
+          <p className="text-xs text-muted-foreground">Applies to sales and order value charts.</p>
         </div>
-        <div className="inline-flex rounded-lg border border-[#e8d7c2] bg-[#fbf7f1] p-1" role="group" aria-label="Chart trend interval">
+        <div className="inline-flex rounded-lg border border-border bg-muted/60 p-1" role="group" aria-label="Chart trend interval">
           {([
             ["day", "Daily"],
             ["week", "Weekly"],
@@ -1397,8 +1397,8 @@ export function BusinessIntelligenceDashboard({
               className={
                 "min-h-9 rounded-md px-3 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none " +
                 (trendGrouping === value
-                  ? "bg-[#8a572b] text-white shadow-sm"
-                  : "text-[#73583e] hover:bg-white")
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-accent")
               }
             >
               {label}
@@ -1461,17 +1461,17 @@ export function BusinessIntelligenceDashboard({
         )}
       </div>
 
-      <section className="rounded-xl border border-[#ead9c5] bg-white p-4 sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-[#382515]">Order status distribution</h3>
-            <p className="mt-1 text-xs text-[#8a7865]">Actual statuses currently present in the order records for this order-date range.</p>
+            <h3 className="font-semibold text-card-foreground">Order status distribution</h3>
+            <p className="mt-1 text-xs text-muted-foreground">Actual statuses currently present in the order records for this order-date range.</p>
           </div>
-          <button type="button" onClick={() => void openDrawer("statuses")} className="text-xs font-semibold text-[#8a572b] hover:underline">View all orders →</button>
+          <button type="button" onClick={() => void openDrawer("statuses")} className="text-xs font-semibold text-primary hover:underline">View all orders →</button>
         </div>
         {loading ? (
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-14 animate-pulse rounded-lg bg-[#f1e8dc]" />)}
+            {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-14 animate-pulse rounded-lg bg-muted" />)}
           </div>
         ) : report?.orders.status_breakdown.length ? (
           <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -1480,15 +1480,15 @@ export function BusinessIntelligenceDashboard({
               return (
                 <button key={item.status} type="button" onClick={() => void openDrawer("statuses", {
                   initialPath: [{ type: "status", id: item.status, label: statusLabel(item.status) }],
-                })} className="rounded-lg border border-[#f0e5d8] bg-[#fffdfa] p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:border-[#d5b690] hover:shadow-sm motion-reduce:transform-none motion-reduce:transition-none">
+                })} className="rounded-lg border border-border bg-card p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm motion-reduce:transform-none motion-reduce:transition-none">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[#4a3827]">{statusLabel(item.status)}</span>
-                    <strong className="text-sm tabular-nums text-[#382515]">{item.count}</strong>
+                    <span className="text-sm font-medium text-foreground">{statusLabel(item.status)}</span>
+                    <strong className="text-sm tabular-nums text-card-foreground">{item.count}</strong>
                   </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#f0e8df]">
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                     <div className="h-full rounded-full bg-[#9b7044]" style={{ width: share + "%" }} />
                   </div>
-                  <p className="mt-1 text-[10px] text-[#8a7865]">{share.toFixed(1)}% of orders</p>
+                  <p className="mt-1 text-[10px] text-muted-foreground">{share.toFixed(1)}% of orders</p>
                 </button>
               );
             })}
@@ -1516,14 +1516,14 @@ export function BusinessIntelligenceDashboard({
             <header className="border-b border-border bg-card px-4 py-4 sm:px-6">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#9a622e]">Hawaiian-Philippine Company · Business intelligence</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-primary">Hawaiian-Philippine Company · Business intelligence</p>
                   <h2 id="bi-drawer-title" className="mt-1 text-xl font-semibold">{breadcrumbTitle}</h2>
                   <p className="mt-1 text-xs text-muted-foreground">{drawerRange.startDate} – {drawerRange.endDate}</p>
                 </div>
                 <button type="button" onClick={closeDrawer} aria-label="Close details" className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"><X size={18} /></button>
               </div>
               <nav aria-label="Detail breadcrumbs" className="mt-4 flex flex-wrap items-center gap-1 text-xs">
-                <button type="button" onClick={() => setDrawerPath([])} className="font-semibold text-[#8a572b] hover:underline">{breadcrumbTitle}</button>
+                <button type="button" onClick={() => setDrawerPath([])} className="font-semibold text-primary hover:underline">{breadcrumbTitle}</button>
                 {drawerPath.map((crumb, index) => (
                   <span key={crumb.type + crumb.id} className="inline-flex items-center gap-1">
                     <ChevronRight size={13} className="text-muted-foreground" />
@@ -1551,7 +1551,7 @@ export function BusinessIntelligenceDashboard({
                   {[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-14 animate-pulse rounded-lg bg-muted" />)}
                 </div>
               ) : drawerError ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
                   {drawerError}
                   <button type="button" onClick={() => void openDrawer(drawerMetric, { range: drawerRange, initialPath: drawerPath })} className="ml-2 font-semibold underline">Try again</button>
                 </div>
@@ -1616,7 +1616,7 @@ export function BusinessIntelligenceDashboard({
                                       <td className="px-4 py-3 text-xs">{row.status ?? "—"}</td>
                                       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{row.amount === undefined ? "—" : formatCurrency(row.amount)}</td>
                                       <td className="px-4 py-3 text-right">
-                                        <button type="button" onClick={row.onClick} className="inline-flex items-center gap-1 text-xs font-semibold text-[#8a572b] hover:underline">View <ChevronRight size={13} /></button>
+                                        <button type="button" onClick={row.onClick} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">View <ChevronRight size={13} /></button>
                                       </td>
                                     </tr>
                                   ))}
@@ -1636,7 +1636,7 @@ export function BusinessIntelligenceDashboard({
                           <div className="p-10 text-center">
                             <p className="font-medium">No records found</p>
                             <p className="mt-1 text-sm text-muted-foreground">Try changing the search text or filters.</p>
-                            <button type="button" onClick={() => { setSearch(""); setFilterValue("all"); }} className="mt-3 text-xs font-semibold text-[#8a572b] underline">Reset filters</button>
+                            <button type="button" onClick={() => { setSearch(""); setFilterValue("all"); }} className="mt-3 text-xs font-semibold text-primary underline">Reset filters</button>
                           </div>
                         )}
                       </section>
@@ -1664,7 +1664,7 @@ export function BusinessIntelligenceDashboard({
                 }} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs font-semibold disabled:opacity-40">
                   <FileText size={14} /> Export PDF
                 </button>
-                <button type="button" onClick={closeDrawer} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-[#8a572b] px-4 text-xs font-semibold text-white hover:bg-[#754720]">
+                <button type="button" onClick={closeDrawer} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90">
                   Done
                 </button>
               </div>

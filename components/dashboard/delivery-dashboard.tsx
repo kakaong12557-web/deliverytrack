@@ -803,9 +803,9 @@ export function DeliveryDashboard({
                               (trackingState.status === "tracking"
                                 ? "bg-emerald-100 text-emerald-800"
                                 : trackingState.status === "error"
-                                  ? "bg-rose-100 text-rose-800"
+                                  ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200"
                                   : trackingState.status === "starting"
-                                    ? "bg-amber-100 text-amber-800"
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
                                     : "bg-muted text-muted-foreground")
                             }
                           >
@@ -864,7 +864,7 @@ export function DeliveryDashboard({
                             </p>
                           </div>
                         ) : (
-                          <div className="rounded-lg bg-[#f3e6d3] p-3 text-sm text-[#805126]">
+                          <div className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
                             <p className="font-medium">Waiting for first GPS point</p>
                             <p className="mt-1 text-xs leading-5">
                               Allow location access when your browser asks. The latest location will appear here.
@@ -1001,7 +1001,7 @@ export function DeliveryDashboard({
               </p>
             ) : null}
             {capturedLocations[pendingUpdate.delivery.delivery_id] ? (
-              <p className="rounded-lg bg-[#f3e6d3] p-3 text-xs text-[#805126]">
+              <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
                 A device location will be attached to this update.
               </p>
             ) : (

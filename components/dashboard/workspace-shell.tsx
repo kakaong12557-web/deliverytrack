@@ -78,7 +78,7 @@ function CustomerAvatar({
     <span
       role="img"
       aria-label={imageUrl ? `${name} profile picture` : `${name} account avatar`}
-      className={`relative inline-flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d8bc98] bg-[#f5eadb] text-xs font-semibold text-[#69513b] shadow-sm ring-2 ring-[#d8bc98]/80 ring-offset-2 ring-offset-card`}
+      className={`relative inline-flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-xs font-semibold text-muted-foreground shadow-sm ring-2 ring-ring/40 ring-offset-2 ring-offset-card`}
     >
       {imageUrl ? (
         <Image
@@ -137,11 +137,11 @@ function NavButton({
     compact ? "justify-center lg:justify-start lg:px-3" : "",
     customer
       ? active
-        ? "bg-[#f3e6d3] text-[#69513b]"
-        : "text-[#3b2a1a] hover:bg-[#fbf6ec]"
+        ? "bg-accent text-accent-foreground"
+        : "text-muted-foreground hover:bg-accent"
       : active
-        ? "bg-[#f3e6d3] text-[#69513b] md:bg-white/15 md:text-white lg:bg-[#f3e6d3] lg:text-[#69513b]"
-        : "text-[#69513b] hover:bg-[#fbf6ec] md:text-white md:hover:bg-white/10 lg:text-[#69513b] lg:hover:bg-[#fbf6ec]",
+        ? "bg-accent text-accent-foreground md:bg-white/15 md:text-white lg:bg-accent lg:text-accent-foreground"
+        : "text-[#69513b] hover:bg-[#fbf6ec] md:text-white md:hover:bg-white/10 lg:text-foreground lg:hover:bg-accent",
   ].filter(Boolean).join(" ");
 
   return (
@@ -185,7 +185,7 @@ export function WorkspaceShell({
       <div className="min-h-screen bg-background">
         <header className="sticky top-0 z-30 border-b border-border/70 bg-card">
           <div className="mx-auto flex min-h-[72px] max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-            <Link href="/protected" className="shrink-0 text-xl font-bold tracking-tight text-[#2e1b0e]">
+            <Link href="/protected" className="shrink-0 text-xl font-bold tracking-tight text-foreground">
               HPCoTrack
             </Link>
 
@@ -299,21 +299,21 @@ export function WorkspaceShell({
 
   return (
     <div className="min-h-screen bg-background md:flex">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col border-r border-[#e5d4bc] bg-primary text-primary-foreground md:flex lg:w-60 lg:bg-card lg:text-[#69513b]">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col border-r border-border bg-primary text-primary-foreground md:flex lg:w-60 lg:bg-card lg:text-foreground">
         <div className="flex min-h-[104px] items-center gap-3 px-5 py-5 lg:px-6">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-base font-bold text-primary lg:bg-primary lg:text-white">
             HC
           </span>
           <div className="hidden min-w-0 lg:block">
             <p className="truncate text-lg font-bold leading-tight text-primary">HPCoTrack</p>
-            <p className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-[#8a5a2b]">
+            <p className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
               Hawaiian-Philippine Co.
             </p>
           </div>
           <span className="sr-only lg:hidden">HPCoTrack</span>
         </div>
 
-        <div className="hidden px-6 pb-3 text-[10px] font-semibold uppercase tracking-wide text-[#8a5a2b] lg:block">
+        <div className="hidden px-6 pb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground lg:block">
           {roleLabel(role)} workspace
         </div>
 
@@ -329,19 +329,19 @@ export function WorkspaceShell({
           ))}
         </nav>
 
-        <div className="mt-auto border-t border-[#e5d4bc] px-3 py-4 lg:px-5">
+        <div className="mt-auto border-t border-border px-3 py-4 lg:px-5">
           <div className="flex items-center justify-center lg:justify-between">
             <LogoutButton
               iconOnly
-              className="w-full justify-center text-[#69513b] hover:bg-[#fbf6ec] md:text-white md:hover:bg-white/10 lg:justify-start lg:text-[#69513b] lg:hover:bg-[#fbf6ec]"
+              className="w-full justify-center text-primary-foreground hover:bg-white/10 md:text-primary-foreground md:hover:bg-white/10 lg:justify-start lg:text-foreground lg:hover:bg-accent"
             />
             <span className="hidden lg:block">
               <ThemeSwitcher />
             </span>
           </div>
-          <div className="mt-3 hidden border-t border-[#e5d4bc] pt-3 lg:block">
+          <div className="mt-3 hidden border-t border-border pt-3 lg:block">
             <p className="truncate text-sm font-medium text-[#69513b]">{displayName}</p>
-            <p className="mt-1 text-xs text-[#8a5a2b]">{roleLabel(role)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{roleLabel(role)}</p>
           </div>
         </div>
       </aside>
