@@ -340,7 +340,7 @@ export function WorkspaceShell({
             </span>
           </div>
           <div className="mt-3 hidden border-t border-border pt-3 lg:block">
-            <p className="truncate text-sm font-medium text-[#69513b]">{displayName}</p>
+            <p className="truncate text-sm font-medium text-foreground">{displayName}</p>
             <p className="mt-1 text-xs text-muted-foreground">{roleLabel(role)}</p>
           </div>
         </div>
