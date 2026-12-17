@@ -1031,7 +1031,14 @@ export function CustomerDashboard({
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {filteredProducts.map((product) => {
             const inCart = cart[product.product_id] ?? 0;
-            const available = product.current_stock > inCart;
+            const selectedUnit = catalogPurchaseUnit[product.product_id] ?? "unit";
+            const selectedQuantity = catalogPurchaseQuantity[product.product_id] ?? 1;
+            const unitsPerSelected = selectedUnit === "box" ? product.units_per_box : 1;
+            const baseQuantity = selectedQuantity * unitsPerSelected;
+            const maxAvailable = Math.floor(product.current_stock / unitsPerSelected);
+            const existingPackaging = cartPackaging[product.product_id];
+            const canAddSelection = product.current_stock > 0 && selectedQuantity > 0 &&
+              baseQuantity <= product.current_stock && maxAvailable > 0;
             return (
               <article
                 key={product.product_id}
@@ -1053,24 +1060,72 @@ export function CustomerDashboard({
                     </p>
                   ) : null}
                   <p className="mt-4 text-lg font-semibold">
-                    {formatCurrency(product.unit_price)}
+                    {formatCurrency(product.unit_price)} <span className="text-xs font-normal text-muted-foreground">per unit</span>
                   </p>
+                  {product.units_per_box > 1 ? (
+                    <p className="mt-1 text-sm font-medium text-primary">
+                      {formatCurrency(product.unit_price * product.units_per_box)} per box
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">({product.units_per_box} units)</span>
+                    </p>
+                  ) : null}
                   <p className="mt-1 text-xs text-muted-foreground">
                     {product.current_stock > 0
-                      ? `${product.current_stock} available`
+                      ? `${product.current_stock} stock unit(s) available`
                       : "Out of stock"}
+                    {product.units_per_box > 1
+                      ? ` · ${Math.floor(product.current_stock / product.units_per_box)} box(es)`
+                      : ""}
                   </p>
                 </div>
+                <div className="mt-4 grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                  <label className="min-w-0 space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">Buy by</span>
+                    <select
+                      className={fieldClass}
+                      value={selectedUnit}
+                      onChange={(event) => setCatalogPurchaseUnit((current) => ({
+                        ...current,
+                        [product.product_id]: event.target.value as PurchaseUnit,
+                      }))}
+                    >
+                      <option value="unit">Unit</option>
+                      {product.units_per_box > 1 ? (
+                        <option value="box">Box ({product.units_per_box} units)</option>
+                      ) : null}
+                    </select>
+                  </label>
+                  <label className="min-w-0 space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">Quantity</span>
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min="1"
+                      max={Math.max(1, maxAvailable)}
+                      step="1"
+                      inputMode="numeric"
+                      value={selectedQuantity}
+                      onChange={(event) => setCatalogPurchaseQuantity((current) => ({
+                        ...current,
+                        [product.product_id]: Math.max(1, Number(event.target.value) || 1),
+                      }))}
+                    />
+                  </label>
+                </div>
+                {existingPackaging ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    In cart: {existingPackaging.purchaseQuantity} {existingPackaging.purchaseUnit === "box" ? "box(es)" : "unit(s)"}
+                  </p>
+                ) : null}
                 <button
                   type="button"
-                  className={secondaryButtonClass + " mt-4 w-full"}
-                  disabled={!available || cartLoading || cartUpdatingProductId !== null}
-                  onClick={() => changeQuantity(product, 1)}
+                  className={secondaryButtonClass + " mt-3 w-full"}
+                  disabled={!canAddSelection || cartLoading || cartUpdatingProductId !== null}
+                  onClick={() => addCatalogSelectionToCart(product)}
                 >
                   {product.current_stock === 0
                     ? "Out of stock"
-                    : inCart > 0
-                      ? `${inCart} in cart · Add one more`
+                    : existingPackaging
+                      ? "Update cart quantity"
                       : "Add to cart"}
                 </button>
               </article>
@@ -1137,10 +1192,17 @@ export function CustomerDashboard({
                     </p>
                     {product ? (
                       <>
-                        <p className="mt-2 text-sm">{formatCurrency(product.unit_price)} each</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {product.current_stock} currently available
+                        <p className="mt-2 text-sm">
+                          {formatCurrency(product.unit_price * (item.purchaseUnit === "box" ? item.unitsPerBox : 1))}
+                          {item.purchaseUnit === "box" ? " per box" : " per unit"}
                         </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {product.current_stock} stock unit(s) available
+                          {item.purchaseUnit === "box" ? ` · ${Math.floor(product.current_stock / item.unitsPerBox)} box(es)` : ""}
+                        </p>
+                        {item.purchaseUnit === "box" ? (
+                          <p className="mt-1 text-xs text-muted-foreground">Each box contains {item.unitsPerBox} units.</p>
+                        ) : null}
                       </>
                     ) : null}
                     {exceedsStock ? (
@@ -1157,11 +1219,13 @@ export function CustomerDashboard({
                         aria-label="Decrease quantity"
                         className="grid size-8 place-items-center rounded hover:bg-muted disabled:opacity-50"
                         disabled={cartUpdatingProductId !== null}
-                        onClick={() => void setCartQuantity(item.productId, item.quantity - 1)}
+                        onClick={() => product && changeQuantity(product, -1)}
                       >
                         −
                       </button>
-                      <span className="w-8 text-center text-sm tabular-nums">{item.quantity}</span>
+                      <span className="min-w-12 text-center text-sm tabular-nums">
+                        {item.purchaseQuantity} {item.purchaseUnit === "box" ? "box(es)" : "unit(s)"}
+                      </span>
                       <button
                         type="button"
                         aria-label="Increase quantity"
@@ -1169,7 +1233,9 @@ export function CustomerDashboard({
                         disabled={
                           cartUpdatingProductId !== null ||
                           !product ||
-                          item.quantity >= product.current_stock
+                          item.purchaseQuantity >= (item.purchaseUnit === "box"
+                            ? Math.floor(product.current_stock / item.unitsPerBox)
+                            : product.current_stock)
                         }
                         onClick={() => product && changeQuantity(product, 1)}
                       >
@@ -1201,7 +1267,7 @@ export function CustomerDashboard({
               {cartItems.map((item) => (
                 <div key={item.productId} className="flex justify-between gap-3 text-sm">
                   <span className="min-w-0 break-words text-muted-foreground">
-                    {item.product?.product_name ?? "Unavailable product"} × {item.quantity}
+                    {item.product?.product_name ?? "Unavailable product"} × {item.purchaseQuantity} {item.purchaseUnit === "box" ? "box(es)" : "unit(s)"}
                   </span>
                   <span className="shrink-0 font-medium">
                     {item.product ? formatCurrency(item.product.unit_price * item.quantity) : "—"}
@@ -1210,7 +1276,7 @@ export function CustomerDashboard({
               ))}
             </div>
             <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-sm font-medium">Total · {cartItemCount} item(s)</span>
+              <span className="text-sm font-medium">Total · {cartItemCount} package unit(s)</span>
               <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
@@ -1615,8 +1681,15 @@ export function CustomerDashboard({
                           <td className="py-3 pr-3 font-medium">
                             {product?.product_name ?? "Product no longer available"}
                           </td>
-                          <td className="px-3 py-3 text-right tabular-nums">{line.quantity}</td>
-                          <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(line.unit_price)}</td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            {line.purchase_quantity} {line.purchase_unit === "box" ? "box(es)" : "unit(s)"}
+                            {line.purchase_unit === "box" ? (
+                              <span className="block text-xs text-muted-foreground">{line.units_per_box_snapshot} units per box</span>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            {formatCurrency(line.unit_price * (line.purchase_unit === "box" ? line.units_per_box_snapshot : 1))}
+                          </td>
                           <td className="py-3 pl-3 text-right tabular-nums">
                             {formatCurrency(line.subtotal ?? line.unit_price * line.quantity)}
                           </td>
