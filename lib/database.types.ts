@@ -709,7 +709,6 @@ export type Database = {
           },
         ]
       }
-    }
       procurement_orders: {
         Row: { created_at: string; created_by: string; expected_date: string | null; order_date: string; po_number: number; procurement_order_id: string; received_at: string | null; remarks: string | null; status: string; supplier_id: string; updated_at: string }
         Insert: { created_at?: string; created_by: string; expected_date?: string | null; order_date?: string; po_number?: number; procurement_order_id?: string; received_at?: string | null; remarks?: string | null; status?: string; supplier_id: string; updated_at?: string }
@@ -752,6 +751,7 @@ export type Database = {
         Update: { address?: string | null; contact_number?: string | null; contact_person?: string | null; created_at?: string; email?: string | null; notes?: string | null; supplier_code?: string; supplier_id?: string; supplier_name?: string; supplier_slot?: boolean; updated_at?: string }
         Relationships: []
       }
+    }
     Views: {
       [_ in never]: never
     }
