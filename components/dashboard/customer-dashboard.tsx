@@ -1276,7 +1276,7 @@ export function CustomerDashboard({
               ))}
             </div>
             <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-sm font-medium">Total · {cartItemCount} package unit(s)</span>
+              <span className="text-sm font-medium">Total · {cartItemCount} selected package(s)</span>
               <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
@@ -1459,7 +1459,7 @@ export function CustomerDashboard({
             ))}
           </div>
           <div className="flex items-center justify-between border-t border-border pt-3">
-            <span className="text-sm font-medium">Total · {cartItemCount} package item(s)</span>
+            <span className="text-sm font-medium">Total · {cartItemCount} selected package(s)</span>
             <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
@@ -1668,8 +1668,8 @@ export function CustomerDashboard({
                   <thead className="border-b border-border text-xs text-muted-foreground">
                     <tr>
                       <th className="py-2 pr-3 font-medium">Product</th>
-                      <th className="py-2 px-3 text-right font-medium">Qty</th>
-                      <th className="py-2 px-3 text-right font-medium">Unit price</th>
+                      <th className="py-2 px-3 text-right font-medium">Package qty</th>
+                      <th className="py-2 px-3 text-right font-medium">Price / package</th>
                       <th className="py-2 pl-3 text-right font-medium">Subtotal</th>
                     </tr>
                   </thead>
