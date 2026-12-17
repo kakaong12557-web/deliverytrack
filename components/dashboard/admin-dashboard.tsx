@@ -726,6 +726,7 @@ export function AdminDashboard({
     const name = String(form.get("product_name") ?? "").trim();
     const description = String(form.get("description") ?? "").trim();
     const unitPrice = Number(form.get("unit_price"));
+    const unitsPerBox = Number(form.get("units_per_box"));
     const reorderLevel = Number(form.get("reorder_level"));
     const initialStock = Number(form.get("initial_stock"));
     const selectedCategoryId = String(form.get("category_id") ?? "") || null;
@@ -739,6 +740,9 @@ export function AdminDashboard({
       !name ||
       !Number.isFinite(unitPrice) ||
       unitPrice < 0 ||
+      !Number.isInteger(unitsPerBox) ||
+      unitsPerBox < 1 ||
+      unitsPerBox > 1000000 ||
       !Number.isInteger(reorderLevel) ||
       reorderLevel < 0 ||
       !Number.isInteger(initialStock) ||
@@ -772,7 +776,7 @@ export function AdminDashboard({
         uploadedImagePath = await uploadProductImage(supabase, imageFile);
       }
 
-      const { error: createError } = await supabase.rpc("create_product_with_stock_and_category", {
+      const { data: createdProductId, error: createError } = await supabase.rpc("create_product_with_stock_and_category", {
         p_product_name: name,
         p_description: description,
         p_unit_price: unitPrice,
@@ -783,6 +787,18 @@ export function AdminDashboard({
       });
 
       if (createError) throw createError;
+      if (!createdProductId) throw new Error("The product was created without a returned product ID.");
+
+      const { error: packagingError } = await supabase.rpc("set_product_units_per_box", {
+        p_product_id: createdProductId,
+        p_units_per_box: unitsPerBox,
+      });
+      if (packagingError) {
+        setError(`Product was created, but its box size could not be saved: ${packagingError.message}`);
+        await loadData();
+        setSaving(false);
+        return;
+      }
 
       formElement.reset();
       setNotice("Product added with its initial stock.");
@@ -816,6 +832,7 @@ export function AdminDashboard({
     const productName = String(form.get("product_name") ?? "").trim();
     const description = String(form.get("description") ?? "").trim();
     const unitPrice = Number(form.get("unit_price"));
+    const unitsPerBox = Number(form.get("units_per_box"));
     const reorderLevel = Number(form.get("reorder_level"));
     const additionalStock = Number(form.get("additional_stock"));
     const selectedCategoryId = String(form.get("category_id") ?? "") || null;
@@ -830,6 +847,9 @@ export function AdminDashboard({
       !productName ||
       !Number.isFinite(unitPrice) ||
       unitPrice < 0 ||
+      !Number.isInteger(unitsPerBox) ||
+      unitsPerBox < 1 ||
+      unitsPerBox > 1000000 ||
       !Number.isInteger(reorderLevel) ||
       reorderLevel < 0 ||
       !Number.isInteger(additionalStock) ||
@@ -922,12 +942,21 @@ export function AdminDashboard({
       }
     }
 
+    const { error: packagingError } = await supabase.rpc("set_product_units_per_box", {
+      p_product_id: productId,
+      p_units_per_box: unitsPerBox,
+    });
+
     setEditingProductId(null);
-    setNotice(
-      additionalStock > 0
-        ? `Product updated and ${additionalStock} unit(s) added to stock.`
-        : "Product updated.",
-    );
+    if (packagingError) {
+      setError(`Product details were saved, but the box size was not updated: ${packagingError.message}`);
+    } else {
+      setNotice(
+        additionalStock > 0
+          ? `Product updated and ${additionalStock} unit(s) added to stock.`
+          : "Product updated.",
+      );
+    }
     await loadData();
     setSaving(false);
   };
@@ -1503,8 +1532,13 @@ export function AdminDashboard({
           <input className={fieldClass} name="product_name" maxLength={120} required placeholder="Product name" />
         </label>
         <label className="space-y-1.5">
-          <span className="text-sm font-medium">Unit price (₱)</span>
+          <span className="text-sm font-medium">Price per unit (₱)</span>
           <input className={fieldClass} name="unit_price" type="number" min="0" step="0.01" required placeholder="0.00" />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-sm font-medium">Units per box</span>
+          <input className={fieldClass} name="units_per_box" type="number" min="1" max="1000000" step="1" defaultValue="1" required />
+          <span className="text-xs text-muted-foreground">Set the number of stock units in one box. Use 1 to sell by unit only.</span>
         </label>
         <label className="space-y-1.5">
           <span className="text-sm font-medium">Initial stock</span>
@@ -1566,8 +1600,13 @@ export function AdminDashboard({
                           <input className={fieldClass} name="product_name" required maxLength={120} defaultValue={product.product_name} />
                         </label>
                         <label className="space-y-1.5">
-                          <span className="text-sm font-medium">Unit price (₱)</span>
+                          <span className="text-sm font-medium">Price per unit (₱)</span>
                           <input className={fieldClass} name="unit_price" type="number" min="0" step="0.01" required defaultValue={product.unit_price} />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-sm font-medium">Units per box</span>
+                          <input className={fieldClass} name="units_per_box" type="number" min="1" max="1000000" step="1" defaultValue={product.units_per_box} required />
+                          <span className="text-xs text-muted-foreground">1 = unit only; values above 1 enable box purchasing.</span>
                         </label>
                         <label className="space-y-1.5">
                           <span className="text-sm font-medium">Reorder level</span>
