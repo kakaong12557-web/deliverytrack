@@ -4,18 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { formatCurrency, formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowUp,
   BarChart3,
   CalendarDays,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  Download,
   FileSpreadsheet,
   FileText,
   Filter,
   LoaderCircle,
   RefreshCw,
   Search,
-  Truck,
   X,
 } from "lucide-react";
 
@@ -48,32 +51,38 @@ type ReportingSummary = {
   daily_delivered_sales: DailySale[];
   category_sales: CategorySale[];
 };
-type DeliveryPerformanceSummary = {
-  total_count: number;
-  unassigned_count: number;
-  overdue_active_count: number;
-  scheduled_count: number;
-  delivered_count: number;
-  failed_count: number;
-  delivered_with_schedule_count: number;
-  on_time_delivered_count: number;
-  late_delivered_count: number;
-  on_time_rate: number;
-  average_hours_to_completion: number | null;
-  status_breakdown: Array<{ status: string; count: number }>;
+type PaymentSummary = {
+  payment_count: number;
+  refund_count: number;
+  total_collected: number;
+  total_refunded: number;
+  net_collected: number;
+  outstanding_balance: number;
+  outstanding_order_count: number;
+  by_method: Array<{
+    method: string;
+    entry_type: "payment" | "refund";
+    transaction_count: number;
+    amount: number;
+  }>;
+  daily_collections: Array<{
+    date: string;
+    payment_count: number;
+    amount_collected: number;
+  }>;
 };
 type Props = {
   supabase: Client;
   range: DateRange;
   onRangeChange: (range: DateRange) => void;
   report: ReportingSummary | null;
+  paymentReport: PaymentSummary | null;
   previousReport: ReportingSummary | null;
-  deliveryPerformance: DeliveryPerformanceSummary | null;
-  previousDeliveryPerformance: DeliveryPerformanceSummary | null;
+  previousPaymentReport: PaymentSummary | null;
   loading: boolean;
   onRefresh: (options?: { silent?: boolean }) => Promise<boolean>;
 };
-type Metric = "sales" | "orderValue" | "deliveries" | "statuses";
+type Metric = "sales" | "orderValue" | "collections" | "statuses";
 type Breadcrumb = { type: string; id: string; label: string };
 
 type BIOrder = {
@@ -103,6 +112,16 @@ type BIDelivery = {
   tracking_number: string;
   delivery_status: string;
 };
+type BIPayment = {
+  payment_id: string;
+  order_id: string;
+  amount: number;
+  payment_method: string;
+  reference_number: string | null;
+  remarks: string | null;
+  payment_date: string;
+  entry_type: "payment" | "refund";
+};
 type SalesLine = {
   line: BIOrderDetail;
   order: BIOrder;
@@ -110,17 +129,36 @@ type SalesLine = {
   categoryId: string;
   categoryName: string;
   customer: BICustomer | undefined;
+  payments: BIPayment[];
+  paymentStatus: string;
+  totalPaid: number;
+  totalRefunded: number;
+  balance: number;
 };
 type OrderBundle = {
   order: BIOrder;
   customer: BICustomer | undefined;
   delivery: BIDelivery | null;
   lines: Array<BIOrderDetail & { product: BIProduct | undefined }>;
+  payments: BIPayment[];
+  paymentStatus: string;
+  totalPaid: number;
+  totalRefunded: number;
+  balance: number;
+};
+type CollectionRecord = {
+  payment: BIPayment;
+  order: BIOrder | undefined;
+  customer: BICustomer | undefined;
+  totalPaid: number;
+  totalRefunded: number;
+  balance: number;
 };
 type DrawerData = {
   sales: SalesLine[];
   orders: OrderBundle[];
-  deliveries: OrderBundle[];
+  collections: CollectionRecord[];
+  outstandingBalance: number;
 };
 type ViewRow = {
   id: string;
@@ -305,6 +343,25 @@ async function loadOrders(
   });
 }
 
+async function loadPaymentsForOrders(
+  supabase: Client,
+  orderIds: string[],
+): Promise<BIPayment[]> {
+  if (!orderIds.length) return [];
+  const rows: BIPayment[] = [];
+  for (let i = 0; i < orderIds.length; i += 100) {
+    const ids = orderIds.slice(i, i + 100);
+    const result = await supabase
+      .from("order_payments")
+      .select("payment_id,order_id,amount,payment_method,reference_number,remarks,payment_date,entry_type")
+      .in("order_id", ids)
+      .order("payment_date", { ascending: true });
+    if (result.error) throw new Error(result.error.message);
+    rows.push(...((result.data ?? []) as BIPayment[]));
+  }
+  return rows;
+}
+
 async function loadOrderBundle(
   supabase: Client,
   range: DateRange,
@@ -332,7 +389,7 @@ async function loadOrderBundle(
 
   const productIds = Array.from(new Set(detailRows.map((line) => line.product_id)));
   const customerIds = Array.from(new Set(orders.map((order) => order.customer_id)));
-  const [productResults, customerResults, categories] = await Promise.all([
+  const [productResults, customerResults, categories, payments] = await Promise.all([
     productIds.length
       ? supabase.from("products").select("product_id,product_name,category_id").in("product_id", productIds)
       : Promise.resolve({ data: [], error: null }),
@@ -340,6 +397,7 @@ async function loadOrderBundle(
       ? supabase.from("customers").select("customer_id,customer_name,contact_number").in("customer_id", customerIds)
       : Promise.resolve({ data: [], error: null }),
     supabase.from("product_categories").select("category_id,category_name").order("category_name"),
+    loadPaymentsForOrders(supabase, ids),
   ]);
 
   const fetchError = productResults.error ?? customerResults.error ?? categories.error;
@@ -369,16 +427,51 @@ async function loadOrderBundle(
     detailMap.set(line.order_id, current);
   }
   const deliveryMap = new Map(deliveryRows.map((delivery) => [delivery.order_id, delivery]));
+  const paymentMap = new Map<string, BIPayment[]>();
+  for (const payment of payments) {
+    const current = paymentMap.get(payment.order_id) ?? [];
+    current.push(payment);
+    paymentMap.set(payment.order_id, current);
+  }
 
-  const bundles = orders.map((order) => ({
-    order,
-    customer: customerMap.get(order.customer_id),
-    delivery: deliveryMap.get(order.order_id) ?? null,
-    lines: (detailMap.get(order.order_id) ?? []).map((line) => ({
-      ...line,
-      product: productMap.get(line.product_id),
-    })),
-  }));
+  const bundles = orders.map((order) => {
+    const orderPayments = paymentMap.get(order.order_id) ?? [];
+    const totalPaid = orderPayments
+      .filter((payment) => payment.entry_type === "payment")
+      .reduce((sum, payment) => sum + Number(payment.amount), 0);
+    const totalRefunded = orderPayments
+      .filter((payment) => payment.entry_type === "refund")
+      .reduce((sum, payment) => sum + Number(payment.amount), 0);
+    const netReceived = Math.max(0, totalPaid - totalRefunded);
+    const balance = Math.max(0, Number(order.total_amount) - netReceived);
+    const paymentStatus =
+      order.order_status === "cancelled"
+        ? netReceived > 0
+          ? "refund_due"
+          : totalRefunded > 0
+            ? "refunded"
+            : "cancelled"
+        : balance <= 0
+          ? "paid"
+          : netReceived > 0
+            ? "partially_paid"
+            : "unpaid";
+
+    return {
+      order,
+      customer: customerMap.get(order.customer_id),
+      delivery: deliveryMap.get(order.order_id) ?? null,
+      lines: (detailMap.get(order.order_id) ?? []).map((line) => ({
+        ...line,
+        product: productMap.get(line.product_id),
+      })),
+      payments: orderPayments,
+      paymentStatus,
+      totalPaid,
+      totalRefunded,
+      balance,
+    };
+  });
 
   return { bundles, categories: categoryRows, products: Array.from(productMap.values()) };
 }
@@ -402,13 +495,99 @@ async function loadSalesLines(
           ? categoryMap.get(line.product.category_id) ?? "Uncategorized"
           : "Uncategorized",
         customer: bundle.customer,
+        payments: bundle.payments,
+        paymentStatus: bundle.paymentStatus,
+        totalPaid: bundle.totalPaid,
+        totalRefunded: bundle.totalRefunded,
+        balance: bundle.balance,
       });
     }
   }
   return { lines, bundles: result.bundles };
 }
 
-function statusLabel(value: string): string {
+async function loadCollections(
+  supabase: Client,
+  range: DateRange,
+): Promise<{ records: CollectionRecord[]; outstandingBalance: number }> {
+  const payments = await fetchAllPages<BIPayment>(async (start, end) => {
+    const { data, error } = await supabase
+      .from("order_payments")
+      .select("payment_id,order_id,amount,payment_method,reference_number,remarks,payment_date,entry_type")
+      .eq("entry_type", "payment")
+      .gte("payment_date", manilaStart(range.startDate))
+      .lt("payment_date", manilaEndExclusive(range.endDate))
+      .order("payment_date", { ascending: false })
+      .range(start, end);
+    return { data: data as BIPayment[] | null, error: error ? { message: error.message } : null };
+  });
+
+  const orderIds = Array.from(new Set(payments.map((payment) => payment.order_id)));
+  if (!orderIds.length) return { records: [], outstandingBalance: 0 };
+
+  const orders: BIOrder[] = [];
+  for (let i = 0; i < orderIds.length; i += 100) {
+    const result = await supabase
+      .from("customer_orders")
+      .select("order_id,order_no,customer_id,order_date,total_amount,order_status")
+      .in("order_id", orderIds.slice(i, i + 100));
+    if (result.error) throw new Error(result.error.message);
+    orders.push(...((result.data ?? []) as BIOrder[]));
+  }
+  const customerIds = Array.from(new Set(orders.map((order) => order.customer_id)));
+  const customerResult = customerIds.length
+    ? await supabase.from("customers").select("customer_id,customer_name").in("customer_id", customerIds)
+    : { data: [], error: null };
+  if (customerResult.error) throw new Error(customerResult.error.message);
+
+  const allEntries = await loadPaymentsForOrders(supabase, orderIds);
+  const orderMap = new Map(orders.map((order) => [order.order_id, order]));
+  const customerMap = new Map(
+    ((customerResult.data ?? []) as BICustomer[]).map((customer) => [customer.customer_id, customer]),
+  );
+  const ledgerMap = new Map<string, BIPayment[]>();
+  for (const item of allEntries) {
+    const list = ledgerMap.get(item.order_id) ?? [];
+    list.push(item);
+    ledgerMap.set(item.order_id, list);
+  }
+
+  const balanceByOrder = new Map<string, number>();
+  for (const [orderId, orderEntries] of ledgerMap) {
+    const order = orderMap.get(orderId);
+    if (!order || order.order_status === "cancelled") continue;
+    const paid = orderEntries
+      .filter((item) => item.entry_type === "payment")
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    const refunded = orderEntries
+      .filter((item) => item.entry_type === "refund")
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    balanceByOrder.set(orderId, Math.max(0, Number(order.total_amount) - Math.max(0, paid - refunded)));
+  }
+  const records = payments.map((payment) => {
+    const order = orderMap.get(payment.order_id);
+    const customer = order ? customerMap.get(order.customer_id) : undefined;
+    const orderEntries = ledgerMap.get(payment.order_id) ?? [];
+    const totalPaid = orderEntries
+      .filter((item) => item.entry_type === "payment")
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    const totalRefunded = orderEntries
+      .filter((item) => item.entry_type === "refund")
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    return {
+      payment,
+      order,
+      customer,
+      totalPaid,
+      totalRefunded,
+      balance: balanceByOrder.get(payment.order_id) ?? 0,
+    };
+  });
+  const outstandingBalance = Array.from(balanceByOrder.values()).reduce((sum, value) => sum + value, 0);
+  return { records, outstandingBalance };
+}
+
+function paymentStatusLabel(value: string): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
@@ -643,9 +822,9 @@ export function BusinessIntelligenceDashboard({
   range,
   onRangeChange,
   report,
+  paymentReport,
   previousReport,
-  deliveryPerformance,
-  previousDeliveryPerformance,
+  previousPaymentReport,
   loading,
   onRefresh,
 }: Props) {
@@ -654,7 +833,8 @@ export function BusinessIntelligenceDashboard({
   const [drawerData, setDrawerData] = useState<DrawerData>({
     sales: [],
     orders: [],
-    deliveries: [],
+    collections: [],
+    outstandingBalance: 0,
   });
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -721,7 +901,7 @@ export function BusinessIntelligenceDashboard({
 
     const scheduleRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer);
-      // Batch related order and line-item events from one operation.
+      // Batch the order, line-item, and payment events from one operation.
       refreshTimer = setTimeout(() => {
         void runBackgroundRefresh();
       }, 700);
@@ -731,6 +911,7 @@ export function BusinessIntelligenceDashboard({
       .channel("admin-bi-live-dashboard")
       .on("postgres_changes", { event: "*", schema: "public", table: "customer_orders" }, scheduleRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "order_details" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_payments" }, scheduleRefresh)
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           subscribed = true;
@@ -786,6 +967,8 @@ export function BusinessIntelligenceDashboard({
   const previousSales = Number(previousReport?.orders.delivered_order_value ?? 0);
   const currentOrderValue = Number(report?.orders.order_value ?? 0);
   const previousOrderValue = Number(previousReport?.orders.order_value ?? 0);
+  const currentCollections = Number(paymentReport?.total_collected ?? 0);
+  const previousCollections = Number(previousPaymentReport?.total_collected ?? 0);
   const averageDeliveredValue =
     (report?.orders.delivered_count ?? 0) > 0
       ? currentSales / (report?.orders.delivered_count ?? 1)
@@ -809,16 +992,30 @@ export function BusinessIntelligenceDashboard({
   const fetchDrawerData = async (metric: Metric, selectedRange: DateRange): Promise<DrawerData> => {
     if (metric === "sales") {
       const result = await loadSalesLines(supabase, selectedRange);
-      return { sales: result.lines, orders: result.bundles, deliveries: [] };
+      return {
+        sales: result.lines,
+        orders: result.bundles,
+        collections: [],
+        outstandingBalance: 0,
+      };
+    }
+    if (metric === "collections") {
+      const result = await loadCollections(supabase, selectedRange);
+      return {
+        sales: [],
+        orders: [],
+        collections: result.records,
+        outstandingBalance: result.outstandingBalance,
+      };
     }
     const result = await loadOrderBundle(supabase, selectedRange);
-    const bundles = metric === "deliveries"
-      ? result.bundles.filter((item) => item.delivery !== null)
-      : result.bundles;
     return {
       sales: [],
-      orders: metric === "deliveries" ? [] : bundles,
-      deliveries: metric === "deliveries" ? bundles : [],
+      orders: result.bundles,
+      collections: [],
+      outstandingBalance: result.bundles
+        .filter((item) => item.order.order_status !== "cancelled")
+        .reduce((sum, item) => sum + item.balance, 0),
     };
   };
 
@@ -830,7 +1027,7 @@ export function BusinessIntelligenceDashboard({
     setDrawerMetric(metric);
     setDrawerPath(options?.initialPath ?? []);
     setDrawerRange(selectedRange);
-    setDrawerData({ sales: [], orders: [], deliveries: [] });
+    setDrawerData({ sales: [], orders: [], collections: [], outstandingBalance: 0 });
     setDrawerLoading(true);
     setDrawerError(null);
     setSearch("");
@@ -854,8 +1051,8 @@ export function BusinessIntelligenceDashboard({
     ? "Recorded sales"
     : drawerMetric === "orderValue"
       ? "Daily order value"
-      : drawerMetric === "deliveries"
-        ? "Delivery performance"
+      : drawerMetric === "collections"
+        ? "Daily collections"
         : "Order status summary";
 
   const buildSalesRows = (): ViewRow[] => {
@@ -914,8 +1111,8 @@ export function BusinessIntelligenceDashboard({
         subtitle: (item.customer?.customer_name ?? "Customer") + " · " +
           (item.product?.product_name ?? "Product") + " · " + item.line.quantity + " unit(s)",
         date: item.order.order_date,
-        status: statusLabel(item.order.order_status),
-        filterValue: item.order.order_status,
+        status: paymentStatusLabel(item.paymentStatus),
+        filterValue: item.paymentStatus,
         amount: Number(item.line.subtotal ?? item.line.unit_price * item.line.quantity),
         searchText: item.order.order_no + " " + item.order.order_id + " " +
           (item.customer?.customer_name ?? "") + " " + (item.product?.product_name ?? ""),
@@ -942,7 +1139,7 @@ export function BusinessIntelligenceDashboard({
     if (current.length === 0) {
       return Array.from(statusGroups.entries()).map(([status, bundles]) => ({
         id: status,
-        title: statusLabel(status),
+        title: paymentStatusLabel(status),
         subtitle: bundles.length + " order(s)",
         amount: bundles
           .filter((item) => status !== "cancelled")
@@ -950,7 +1147,7 @@ export function BusinessIntelligenceDashboard({
         count: bundles.length,
         filterValue: status,
         searchText: status,
-        onClick: () => addCrumb({ type: "status", id: status, label: statusLabel(status) }),
+        onClick: () => addCrumb({ type: "status", id: status, label: paymentStatusLabel(status) }),
       }));
     }
 
@@ -983,7 +1180,7 @@ export function BusinessIntelligenceDashboard({
         title: "Order #" + item.order.order_no,
         subtitle: item.customer?.customer_name ?? "Customer",
         date: item.order.order_date,
-        status: statusLabel(item.order.order_status),
+        status: paymentStatusLabel(item.order.order_status),
         filterValue: item.order.order_status,
         amount: Number(item.order.total_amount),
         count: item.lines.reduce((sum, line) => sum + line.quantity, 0),
@@ -998,7 +1195,7 @@ export function BusinessIntelligenceDashboard({
         title: "Order #" + item.order.order_no,
         subtitle: item.customer?.customer_name ?? "Customer",
         date: item.order.order_date,
-        status: statusLabel(item.order.order_status),
+        status: paymentStatusLabel(item.order.order_status),
         filterValue: item.order.order_status,
         amount: Number(item.order.total_amount),
         count: item.lines.reduce((sum, line) => sum + line.quantity, 0),
@@ -1009,58 +1206,89 @@ export function BusinessIntelligenceDashboard({
     return [];
   };
 
-  const buildDeliveryRows = (): ViewRow[] => {
+  const buildCollectionRows = (): ViewRow[] => {
     const current = drawerPath;
-    const deliveries = drawerData.deliveries;
+    const records = drawerData.collections;
+
     if (current.length === 0) {
-      const grouped = new Map<string, OrderBundle[]>();
-      for (const item of deliveries) {
-        const status = item.delivery?.delivery_status ?? "unknown";
-        const list = grouped.get(status) ?? [];
-        list.push(item);
-        grouped.set(status, list);
+      const grouped = new Map<string, CollectionRecord[]>();
+      for (const record of records) {
+        const method = record.payment.payment_method;
+        const list = grouped.get(method) ?? [];
+        list.push(record);
+        grouped.set(method, list);
       }
-      return Array.from(grouped.entries()).map(([status, items]) => ({
-        id: status,
-        title: statusLabel(status),
-        subtitle: items.length + " delivery record(s)",
-        count: items.length,
-        filterValue: status,
-        searchText: status,
-        onClick: () => addCrumb({ type: "deliveryStatus", id: status, label: statusLabel(status) }),
+      return Array.from(grouped.entries()).map(([method, rows]) => ({
+        id: method,
+        title: paymentStatusLabel(method),
+        subtitle: rows.length + " recorded receipt(s)",
+        amount: rows.reduce((sum, item) => sum + Number(item.payment.amount), 0),
+        count: rows.length,
+        filterValue: method,
+        searchText: method,
+        onClick: () => addCrumb({ type: "method", id: method, label: paymentStatusLabel(method) }),
+      })).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0));
+    }
+
+    if (current.length === 1) {
+      const matching = records.filter((item) => item.payment.payment_method === current[0].id);
+      const grouped = new Map<string, CollectionRecord[]>();
+      for (const item of matching) {
+        const id = item.order?.customer_id ?? "unknown";
+        const list = grouped.get(id) ?? [];
+        list.push(item);
+        grouped.set(id, list);
+      }
+      return Array.from(grouped.entries()).map(([id, rows]) => ({
+        id,
+        title: rows[0].customer?.customer_name ?? "Customer",
+        subtitle: rows.length + " receipt(s)",
+        amount: rows.reduce((sum, item) => sum + Number(item.payment.amount), 0),
+        count: rows.length,
+        filterValue: current[0].id,
+        searchText: (rows[0].customer?.customer_name ?? "") + " " + id,
+        onClick: () => addCrumb({ type: "paymentCustomer", id, label: rows[0].customer?.customer_name ?? "Customer" }),
       }));
     }
-    if (current[0]?.type === "deliveryStatus") {
-      return deliveries
-        .filter((item) => item.delivery?.delivery_status === current[0].id)
-        .map((item) => ({
-          id: item.order.order_id,
-          title: "Order #" + item.order.order_no,
-          subtitle: (item.customer?.customer_name ?? "Customer") + " · " + (item.delivery?.tracking_number ?? "No tracking number"),
-          date: item.order.order_date,
-          status: statusLabel(item.delivery?.delivery_status ?? "unknown"),
-          filterValue: item.delivery?.delivery_status ?? "unknown",
-          amount: Number(item.order.total_amount),
-          count: item.lines.reduce((sum, line) => sum + line.quantity, 0),
-          searchText: item.order.order_no + " " + item.order.order_id + " " +
-            (item.customer?.customer_name ?? "") + " " + (item.delivery?.tracking_number ?? ""),
-          onClick: () => addCrumb({ type: "order", id: item.order.order_id, label: "Order #" + item.order.order_no }),
-        }));
+
+    const customerId = current[1]?.id;
+    const matching = records.filter((item) =>
+      item.payment.payment_method === current[0].id &&
+      (current.length < 2 || item.order?.customer_id === customerId),
+    );
+    if (current.length === 2) {
+      return matching.map((item) => ({
+        id: item.payment.payment_id,
+        title: "Receipt " + item.payment.payment_id.slice(0, 8).toUpperCase(),
+        subtitle: "Order #" + (item.order?.order_no ?? "Unknown") + " · " + (item.customer?.customer_name ?? "Customer"),
+        date: item.payment.payment_date,
+        amount: Number(item.payment.amount),
+        filterValue: item.payment.payment_method,
+        searchText: item.payment.payment_id + " " + item.order?.order_no + " " +
+          (item.customer?.customer_name ?? "") + " " + item.payment.reference_number,
+        onClick: () => addCrumb({
+          type: "payment",
+          id: item.payment.payment_id,
+          label: "Receipt " + item.payment.payment_id.slice(0, 8).toUpperCase(),
+        }),
+      }));
     }
     return [];
   };
 
-
-  const selectedOrder = drawerPath.length >= 2 && drawerPath[drawerPath.length - 1].type === "order"
-    ? [...drawerData.orders, ...drawerData.deliveries].find(
-        (item) => item.order.order_id === drawerPath[drawerPath.length - 1].id,
-      )
+  const selectedSalesLine = drawerPath.length >= 3
+    ? drawerData.sales.find((item) => item.line.order_detail_id === drawerPath[2].id)
     : undefined;
-  const orderDetail = selectedOrder;
+  const selectedOrder = drawerPath.length >= 2 && drawerPath[drawerPath.length - 1].type === "order"
+    ? drawerData.orders.find((item) => item.order.order_id === drawerPath[drawerPath.length - 1].id)
+    : undefined;
+  const selectedPayment = drawerPath.length >= 3 && drawerPath[drawerPath.length - 1].type === "payment"
+    ? drawerData.collections.find((item) => item.payment.payment_id === drawerPath[drawerPath.length - 1].id)
+    : undefined;
 
   let viewRows: ViewRow[] = [];
   if (drawerMetric === "sales") viewRows = buildSalesRows();
-  else if (drawerMetric === "deliveries") viewRows = buildDeliveryRows();
+  else if (drawerMetric === "collections") viewRows = buildCollectionRows();
   else if (drawerMetric === "orderValue" || drawerMetric === "statuses") viewRows = buildOrderRows();
 
   const filterOptions = Array.from(new Set(viewRows.map((row) => row.filterValue).filter(Boolean))) as string[];
@@ -1081,6 +1309,16 @@ export function BusinessIntelligenceDashboard({
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const currentPageRows = filteredRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  const selectedPaymentDetail = selectedPayment ?? (drawerPath.length === 4
+    ? drawerData.collections.find((item) => item.payment.payment_id === drawerPath[3].id)
+    : undefined);
+  const salesDetail = selectedSalesLine ?? (drawerPath.length === 4
+    ? drawerData.sales.find((item) => item.line.order_detail_id === drawerPath[3].id)
+    : undefined);
+  const orderDetail = selectedOrder ?? (drawerPath.length === 3
+    ? drawerData.orders.find((item) => item.order.order_id === drawerPath[2].id)
+    : undefined);
+
   const exportRecords = filteredRows.map((row) => ({
     Record: row.title,
     Details: row.subtitle,
@@ -1090,65 +1328,93 @@ export function BusinessIntelligenceDashboard({
     Count: Number(row.count ?? 0),
   }));
 
-  const salesDetail = drawerPath.length === 3
-    ? drawerData.sales.find((item) => item.line.order_detail_id === drawerPath[2].id)
-    : undefined;
-
   const renderDetail = (): ReactNode => {
     if (drawerMetric === "sales" && salesDetail) {
       const line = salesDetail.line;
       return (
+        <div className="grid gap-4">
+          <div className="rounded-xl border border-border bg-muted/60 p-4">
+            <p className="text-sm font-semibold text-card-foreground">Order #{salesDetail.order.order_no}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{salesDetail.customer?.customer_name ?? "Customer"} · {formatDate(salesDetail.order.order_date)}</p>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div><p className="text-xs text-muted-foreground">Transaction ID</p><strong className="break-all">{line.order_detail_id}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Order ID</p><strong className="break-all">{salesDetail.order.order_id}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Product</p><strong>{salesDetail.product?.product_name ?? "Product"}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Category</p><strong>{salesDetail.categoryName}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Customer contact</p><strong>{salesDetail.customer?.contact_number ?? "Not provided"}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Quantity</p><strong>{line.quantity}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Unit price</p><strong>{formatCurrency(Number(line.unit_price))}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Subtotal</p><strong>{formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Payment status</p><strong>{paymentStatusLabel(salesDetail.paymentStatus)}</strong></div>
+            </div>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4">
+            <h4 className="font-semibold">Payment ledger for this order</h4>
+            {salesDetail.payments.length ? (
+              <div className="mt-3 space-y-2">
+                {salesDetail.payments.map((payment) => (
+                  <div key={payment.payment_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-sm first:border-0 first:pt-0">
+                    <span>{payment.entry_type === "refund" ? "Refund" : "Payment"} · {payment.payment_method.replaceAll("_", " ")} · {formatDate(payment.payment_date)}</span>
+                    <strong className="tabular-nums">{payment.entry_type === "refund" ? "−" : "+"}{formatCurrency(Number(payment.amount))}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-2 text-sm text-muted-foreground">No payments are recorded for this order.</p>}
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm sm:grid-cols-3">
+              <div><p className="text-xs text-muted-foreground">Payments received</p><strong>{formatCurrency(salesDetail.totalPaid)}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Refunds</p><strong>{formatCurrency(salesDetail.totalRefunded)}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Outstanding</p><strong>{formatCurrency(salesDetail.balance)}</strong></div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (drawerMetric === "collections" && selectedPaymentDetail) {
+      const payment = selectedPaymentDetail.payment;
+      return (
         <div className="rounded-xl border border-border bg-muted/60 p-4">
-          <h4 className="font-semibold text-card-foreground">Delivered sales transaction</h4>
-          <p className="mt-1 text-xs text-muted-foreground">{salesDetail.customer?.customer_name ?? "Customer"} · {formatDate(salesDetail.order.order_date)}</p>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+          <h4 className="font-semibold text-card-foreground">Payment receipt details</h4>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
             {[
-              ["Transaction ID", line.order_detail_id],
-              ["Order ID", salesDetail.order.order_id],
-              ["Order number", "Order #" + salesDetail.order.order_no],
-              ["Product", salesDetail.product?.product_name ?? "Product"],
-              ["Category", salesDetail.categoryName],
-              ["Quantity sold", String(line.quantity)],
-              ["Unit price", formatCurrency(Number(line.unit_price))],
-              ["Subtotal", formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))],
-              ["Order status", statusLabel(salesDetail.order.order_status)],
+              ["Payment transaction ID", payment.payment_id],
+              ["Customer", selectedPaymentDetail.customer?.customer_name ?? "Customer"],
+              ["Customer contact", selectedPaymentDetail.customer?.contact_number ?? "Not provided"],
+              ["Related order", "Order #" + (selectedPaymentDetail.order?.order_no ?? "Unknown")],
+              ["Amount collected", formatCurrency(Number(payment.amount))],
+              ["Payment method", payment.payment_method.replaceAll("_", " ")],
+              ["Payment date", formatDate(payment.payment_date)],
+              ["Reference number", payment.reference_number ?? "Not provided"],
+              ["Outstanding order balance", formatCurrency(selectedPaymentDetail.balance)],
+              ["Payment status", "Recorded receipt"],
+              ["Remarks", payment.remarks ?? "None"],
             ].map(([label, value]) => (
-              <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>
+              <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+              </div>
             ))}
           </dl>
         </div>
       );
     }
-    if (orderDetail) {
+
+    if ((drawerMetric === "orderValue" || drawerMetric === "statuses") && orderDetail) {
       const order = orderDetail.order;
       return (
         <div className="space-y-4">
           <div className="rounded-xl border border-border bg-muted/60 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-semibold text-card-foreground">Order #{order.order_no}</h4>
-                <p className="mt-1 text-xs text-muted-foreground">{orderDetail.customer?.customer_name ?? "Customer"} · {formatDate(order.order_date)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{orderDetail.customer?.contact_number ?? "Contact not provided"}</p>
-              </div>
-              <span className="rounded-md bg-card px-2.5 py-1 text-xs font-semibold text-card-foreground">{statusLabel(order.order_status)}</span>
+              <div><h4 className="font-semibold text-card-foreground">Order #{order.order_no}</h4><p className="mt-1 text-xs text-muted-foreground">{orderDetail.customer?.customer_name ?? "Customer"} · {formatDate(order.order_date)}</p></div>
+              <span className="rounded-md bg-card px-2.5 py-1 text-xs font-semibold text-card-foreground">{paymentStatusLabel(order.order_status)}</span>
             </div>
             <p className="mt-3 text-xl font-semibold tabular-nums">{formatCurrency(Number(order.total_amount))}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Total value of the products included in this order.</p>
-          </div>
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead className="bg-muted/60 text-muted-foreground"><tr><th className="px-3 py-2">Product</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Unit price</th><th className="px-3 py-2 text-right">Subtotal</th></tr></thead>
-              <tbody>
-                {orderDetail.lines.map((line) => (
-                  <tr key={line.order_detail_id} className="border-t border-border">
-                    <td className="px-3 py-2">{line.product?.product_name ?? "Product"}</td>
-                    <td className="px-3 py-2 text-right">{line.quantity}</td>
-                    <td className="px-3 py-2 text-right">{formatCurrency(Number(line.unit_price))}</td>
-                    <td className="px-3 py-2 text-right">{formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+              <div><p className="text-xs text-muted-foreground">Order value</p><strong>{order.order_status === "cancelled" ? "Excluded" : formatCurrency(Number(order.total_amount))}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Payments received</p><strong>{formatCurrency(orderDetail.totalPaid)}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Refunds</p><strong>{formatCurrency(orderDetail.totalRefunded)}</strong></div>
+              <div><p className="text-xs text-muted-foreground">Balance</p><strong>{formatCurrency(orderDetail.balance)}</strong></div>
+            </div>
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
             <h4 className="font-semibold">Delivery information</h4>
@@ -1156,17 +1422,50 @@ export function BusinessIntelligenceDashboard({
               <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                 {[
                   ["Tracking number", orderDetail.delivery.tracking_number],
-                  ["Delivery status", statusLabel(orderDetail.delivery.delivery_status)],
+                  ["Delivery status", paymentStatusLabel(orderDetail.delivery.delivery_status)],
                   ["Scheduled delivery", orderDetail.delivery.delivery_date ? formatDate(orderDetail.delivery.delivery_date) : "Not scheduled"],
                   ["Delivery address", orderDetail.delivery.delivery_address],
                   ["Customer contact", orderDetail.customer?.contact_number ?? "Not provided"],
-                ].map(([label, value]) => (<div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value}</dd></div>))}
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+                  </div>
+                ))}
               </dl>
-            ) : <p className="mt-2 text-sm text-muted-foreground">No delivery assignment has been created for this order.</p>}
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">No delivery assignment has been created for this order.</p>
+            )}
           </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="bg-muted/60 text-muted-foreground"><tr><th className="px-3 py-2">Product</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Unit price</th><th className="px-3 py-2 text-right">Subtotal</th></tr></thead>
+              <tbody>
+                {orderDetail.lines.map((line) => (
+                  <tr key={line.order_detail_id} className="border-t border-border">
+                    <td className="px-3 py-2">{line.product?.product_name ?? "Product"}</td><td className="px-3 py-2 text-right">{line.quantity}</td><td className="px-3 py-2 text-right">{formatCurrency(Number(line.unit_price))}</td><td className="px-3 py-2 text-right">{formatCurrency(Number(line.subtotal ?? line.unit_price * line.quantity))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {orderDetail.payments.length ? (
+            <div className="rounded-xl border border-border p-4">
+              <h4 className="font-semibold">Payment and refund history</h4>
+              <div className="mt-3 space-y-2">
+                {orderDetail.payments.map((payment) => (
+                  <div key={payment.payment_id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 text-sm first:border-0 first:pt-0">
+                    <span>{payment.entry_type === "refund" ? "Refund" : "Payment"} · {payment.payment_method.replaceAll("_", " ")} · {formatDate(payment.payment_date)}</span>
+                    <strong>{payment.entry_type === "refund" ? "−" : "+"}{formatCurrency(Number(payment.amount))}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       );
     }
+
     return null;
   };
 
@@ -1265,7 +1564,15 @@ export function BusinessIntelligenceDashboard({
     range,
     trendGrouping,
   );
-
+  const collectionsTrend = groupDailyTrend(
+    (paymentReport?.daily_collections ?? []).map((item) => ({
+      date: item.date,
+      value: Number(item.amount_collected),
+      count: Number(item.payment_count),
+    })),
+    range,
+    trendGrouping,
+  );
 
   const closeDrawer = () => {
     setDrawerMetric(null);
@@ -1334,7 +1641,7 @@ export function BusinessIntelligenceDashboard({
             </div>
           ))}
         </div>
-      ) : report && deliveryPerformance ? (
+      ) : report && paymentReport ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {renderKpi(
             "Recorded Sales",
@@ -1353,14 +1660,12 @@ export function BusinessIntelligenceDashboard({
             () => void openDrawer("orderValue"),
           )}
           {renderKpi(
-            "Delivery Performance",
-            Number(deliveryPerformance.on_time_rate).toFixed(1) + "%",
-            deliveryPerformance.delivered_count + " delivered · " + deliveryPerformance.total_count + " delivery records",
-            previousDeliveryPerformance
-              ? percentageChange(Number(deliveryPerformance.on_time_rate), Number(previousDeliveryPerformance.on_time_rate)) + " on-time rate"
-              : "On-time delivery rate",
-            <Truck size={18} />,
-            () => void openDrawer("deliveries"),
+            "Daily Collections",
+            formatCurrency(currentCollections),
+            paymentReport.payment_count + " receipt(s) · Outstanding on period orders: " + formatCurrency(paymentReport.outstanding_balance),
+            percentageChange(currentCollections, previousCollections),
+            <CheckCircle2 size={18} />,
+            () => void openDrawer("collections"),
           )}
           {renderKpi(
             "Order Status Summary",
@@ -1381,7 +1686,7 @@ export function BusinessIntelligenceDashboard({
       <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-card-foreground">Trend interval</p>
-          <p className="text-xs text-muted-foreground">Applies to sales and order value charts.</p>
+          <p className="text-xs text-muted-foreground">Applies to sales, order value, and collections charts.</p>
         </div>
         <div className="inline-flex rounded-lg border border-border bg-muted/60 p-1" role="group" aria-label="Chart trend interval">
           {([
@@ -1446,17 +1751,15 @@ export function BusinessIntelligenceDashboard({
           "bg-[#9b7044]",
         )}
         {renderBarChart(
-          "Delivery status distribution",
-          "Delivery records grouped by their current saved delivery status.",
-          (deliveryPerformance?.status_breakdown ?? []).map((item) => ({
-            label: statusLabel(item.status),
-            value: Number(item.count),
-            note: item.count + " delivery record(s)",
-            onClick: () => void openDrawer("deliveries", {
-              initialPath: [{ type: "deliveryStatus", id: item.status, label: statusLabel(item.status) }],
-            }),
+          "Collections performance",
+          "Payment receipts recorded within the selected range. Refunds are not counted as collections.",
+          collectionsTrend.map((item) => ({
+            label: item.label,
+            value: item.value,
+            note: item.count + " receipt(s)",
+            onClick: () => void openDrawer("collections", { range: { startDate: item.startDate, endDate: item.endDate } }),
           })),
-          (value) => String(value),
+          formatCurrency,
           "bg-[#6b8c72]",
         )}
       </div>
@@ -1479,10 +1782,10 @@ export function BusinessIntelligenceDashboard({
               const share = report.orders.total_count > 0 ? (item.count / report.orders.total_count) * 100 : 0;
               return (
                 <button key={item.status} type="button" onClick={() => void openDrawer("statuses", {
-                  initialPath: [{ type: "status", id: item.status, label: statusLabel(item.status) }],
+                  initialPath: [{ type: "status", id: item.status, label: paymentStatusLabel(item.status) }],
                 })} className="rounded-lg border border-border bg-card p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm motion-reduce:transform-none motion-reduce:transition-none">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-foreground">{statusLabel(item.status)}</span>
+                    <span className="text-sm font-medium text-foreground">{paymentStatusLabel(item.status)}</span>
                     <strong className="text-sm tabular-nums text-card-foreground">{item.count}</strong>
                   </div>
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -1557,13 +1860,26 @@ export function BusinessIntelligenceDashboard({
                 </div>
               ) : (
                 <>
+                  {drawerMetric === "collections" ? (
+                    <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                      <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Receipts in period</p><p className="mt-1 text-lg font-semibold">{paymentReport?.payment_count ?? 0}</p></div>
+                      <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Collected by receipt date</p><p className="mt-1 text-lg font-semibold">{formatCurrency(paymentReport?.total_collected ?? 0)}</p><p className="mt-1 text-[11px] text-muted-foreground">{paymentReport?.refund_count ?? 0} refund(s) · {formatCurrency(paymentReport?.total_refunded ?? 0)} returned separately</p></div>
+                      <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Outstanding on period orders</p><p className="mt-1 text-lg font-semibold">{formatCurrency(paymentReport?.outstanding_balance ?? 0)}</p><p className="mt-1 text-[11px] text-muted-foreground">{paymentReport?.outstanding_order_count ?? 0} order(s) with a balance; based on order date</p></div>
+                      <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Collection performance</p><p className="mt-1 text-sm font-semibold">Not calculated</p><p className="mt-1 text-[11px] text-muted-foreground">Receipt dates and order dates do not share a valid denominator.</p></div>
+                    </div>
+                  ) : null}
+
                   {drawerMetric === "sales" && drawerPath.length === 3 ? renderDetail() : null}
-                  {drawerMetric !== "sales" && orderDetail ? renderDetail() : null}
+                  {drawerMetric === "collections" && drawerPath.length === 3 ? renderDetail() : null}
+                  {(drawerMetric === "orderValue" || drawerMetric === "statuses") &&
+                    ((drawerPath.length === 2 && drawerPath[1]?.type === "order") || (drawerPath.length === 3 && drawerPath[2]?.type === "order")) ? renderDetail() : null}
 
                   {viewRows.length || (drawerMetric === "sales" && drawerPath.length === 3 && salesDetail) ||
-                  (drawerMetric !== "sales" && orderDetail) ? (
+                  (drawerMetric === "collections" && drawerPath.length === 3 && selectedPaymentDetail) ||
+                  ((drawerMetric === "orderValue" || drawerMetric === "statuses") && orderDetail) ? (
                     drawerMetric === "sales" && drawerPath.length === 3 && salesDetail ||
-                    (drawerMetric !== "sales" && orderDetail) ? null : (
+                    drawerMetric === "collections" && drawerPath.length === 3 && selectedPaymentDetail ||
+                    (drawerMetric === "orderValue" || drawerMetric === "statuses") && orderDetail ? null : (
                       <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
                         <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:items-end sm:justify-between">
                           <label className="min-w-0 flex-1 space-y-1">
@@ -1578,7 +1894,7 @@ export function BusinessIntelligenceDashboard({
                               <span className="text-xs text-muted-foreground">Filter</span>
                               <select value={filterValue} onChange={(event) => setFilterValue(event.target.value)} className="min-h-10 w-full rounded-lg border border-input bg-background px-2 text-xs">
                                 <option value="all">All records</option>
-                                {filterOptions.map((option) => <option key={option} value={option}>{statusLabel(option)}</option>)}
+                                {filterOptions.map((option) => <option key={option} value={option}>{paymentStatusLabel(option)}</option>)}
                               </select>
                             </label>
                             <label className="space-y-1">
