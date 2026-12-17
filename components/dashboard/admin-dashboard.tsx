@@ -527,6 +527,50 @@ export function AdminDashboard({
     void loadData();
   }, [loadData]);
 
+  // Re-read stock figures whenever the administrator opens Inventory.
+  // Procurement receipts are saved by the procurement child view, so this
+  // keeps the parent dashboard from showing the older in-memory stock snapshot.
+  const refreshInventoryData = useCallback(async () => {
+    const [productResult, inventoryResult, transactionResult] = await Promise.all([
+      supabase.from("products").select("*").order("product_name").limit(200),
+      supabase.from("inventory").select("*").limit(500),
+      supabase.from("stock_transactions").select("*")
+        .order("transaction_date", { ascending: false })
+        .range(0, 49),
+    ]);
+
+    const refreshError =
+      productResult.error ?? inventoryResult.error ?? transactionResult.error;
+    if (refreshError) {
+      setError(refreshError.message);
+      return;
+    }
+
+    const stockByProduct = new Map(
+      (inventoryResult.data ?? []).map((item) => [
+        item.product_id,
+        { stock: item.current_stock, updatedAt: item.last_updated },
+      ]),
+    );
+
+    setProducts(
+      (productResult.data ?? []).map((product) => ({
+        ...product,
+        current_stock: stockByProduct.get(product.product_id)?.stock ?? 0,
+        last_stock_updated: stockByProduct.get(product.product_id)?.updatedAt ?? null,
+      })),
+    );
+    setTransactions(transactionResult.data ?? []);
+    setStockTransactionOffset((transactionResult.data ?? []).length);
+    setHasMoreStockTransactions((transactionResult.data ?? []).length === 50);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (section === "inventory") {
+      void refreshInventoryData();
+    }
+  }, [section, refreshInventoryData]);
+
   const activeProducts = products.filter((product) => product.status);
   const lowStockProducts = activeProducts.filter(
     (product) => product.current_stock <= product.reorder_level,
