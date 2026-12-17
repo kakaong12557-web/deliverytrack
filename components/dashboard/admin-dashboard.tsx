@@ -1783,8 +1783,8 @@ export function AdminDashboard({
               <thead className="bg-muted/70 text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium">Product</th>
-                  <th className="px-4 py-3 text-right font-medium">Current stock</th>
-                  <th className="px-4 py-3 text-right font-medium">Reorder level</th>
+                  <th className="px-4 py-3 text-center font-medium">Current stock</th>
+                  <th className="px-4 py-3 text-center font-medium">Reorder level</th>
                   <th className="px-4 py-3 font-medium">Stock status</th>
                   <th className="px-4 py-3 font-medium">Last stock movement</th>
                 </tr>
@@ -1809,8 +1809,8 @@ export function AdminDashboard({
                   return (
                     <tr key={product.product_id} className="border-t border-border">
                       <td className="px-4 py-3 font-medium">{product.product_name}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{product.current_stock.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{product.reorder_level.toLocaleString()}</td>
+                      <td className="px-4 py-3 text-center tabular-nums">{product.current_stock.toLocaleString()}</td>
+                      <td className="px-4 py-3 text-center tabular-nums">{product.reorder_level.toLocaleString()}</td>
                       <td className={"px-4 py-3 " + statusClass}>{status}</td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {product.last_stock_updated ? formatDate(product.last_stock_updated) : "No movement recorded"}
