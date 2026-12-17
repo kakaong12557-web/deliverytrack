@@ -2040,7 +2040,7 @@ export function AdminDashboard({
                     {lines.map((line) => (
                       <li key={line.order_detail_id} className="flex justify-between gap-3">
                         <span>
-                          {line.quantity} × {products.find((product) => product.product_id === line.product_id)?.product_name ?? "Product"}
+                          {line.purchase_quantity} {line.purchase_unit === "box" ? `box(es) (${line.units_per_box_snapshot} units each)` : "unit(s)"} × {products.find((product) => product.product_id === line.product_id)?.product_name ?? "Product"}
                         </span>
                         <span className="shrink-0">{formatCurrency(line.subtotal ?? 0)}</span>
                       </li>
