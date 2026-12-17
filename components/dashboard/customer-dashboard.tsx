@@ -37,10 +37,15 @@ import {
 } from "./shared";
 
 type CustomerView = "products" | "cart" | "checkout" | "confirmation" | "orders" | "orderDetail" | "deliveryStatus" | "account";
+type PurchaseUnit = "unit" | "box";
+
 type CartLine = {
   productId: string;
   product: ProductWithStock | null;
   quantity: number;
+  purchaseUnit: PurchaseUnit;
+  purchaseQuantity: number;
+  unitsPerBox: number;
 };
 
 function getManilaDate(): string {
@@ -115,6 +120,13 @@ export function CustomerDashboard({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [cartPackaging, setCartPackaging] = useState<Record<string, {
+    purchaseUnit: PurchaseUnit;
+    purchaseQuantity: number;
+    unitsPerBox: number;
+  }>>({});
+  const [catalogPurchaseUnit, setCatalogPurchaseUnit] = useState<Record<string, PurchaseUnit>>({});
+  const [catalogPurchaseQuantity, setCatalogPurchaseQuantity] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [contactNumber, setContactNumber] = useState("");
@@ -183,6 +195,7 @@ export function CustomerDashboard({
       setDeliveryLocations([]);
       setDeliveryProofs([]);
       setCart({});
+      setCartPackaging({});
       setError("Your customer profile is not available. Contact the administrator.");
       setLoading(false);
       setCartLoading(false);
@@ -262,6 +275,7 @@ export function CustomerDashboard({
     if (cartIdResult.error) {
       setError(cartIdResult.error.message);
       setCart({});
+      setCartPackaging({});
       setCartLoading(false);
     } else if (!cartIdResult.data) {
       setError("Your saved cart could not be opened. Please refresh the page.");
@@ -270,7 +284,7 @@ export function CustomerDashboard({
     } else {
       const cartItemsResult = await supabase
         .from("customer_cart_items")
-        .select("product_id,quantity")
+        .select("product_id,quantity,purchase_unit,purchase_quantity,units_per_box_snapshot")
         .eq("cart_id", cartIdResult.data)
         .order("created_at", { ascending: true });
 
@@ -281,6 +295,18 @@ export function CustomerDashboard({
         setCart(
           Object.fromEntries(
             (cartItemsResult.data ?? []).map((item) => [item.product_id, item.quantity]),
+          ),
+        );
+        setCartPackaging(
+          Object.fromEntries(
+            (cartItemsResult.data ?? []).map((item) => [
+              item.product_id,
+              {
+                purchaseUnit: item.purchase_unit as PurchaseUnit,
+                purchaseQuantity: item.purchase_quantity,
+                unitsPerBox: item.units_per_box_snapshot,
+              },
+            ]),
           ),
         );
       }
@@ -413,13 +439,19 @@ export function CustomerDashboard({
 
   const cartItems: CartLine[] = Object.entries(cart)
     .filter(([, quantity]) => quantity > 0)
-    .map(([productId, quantity]) => ({
-      productId,
-      product: products.find((item) => item.product_id === productId) ?? null,
-      quantity,
-    }));
+    .map(([productId, quantity]) => {
+      const packaging = cartPackaging[productId];
+      return {
+        productId,
+        product: products.find((item) => item.product_id === productId) ?? null,
+        quantity,
+        purchaseUnit: packaging?.purchaseUnit ?? "unit",
+        purchaseQuantity: packaging?.purchaseQuantity ?? quantity,
+        unitsPerBox: packaging?.unitsPerBox ?? 1,
+      };
+    });
 
-  const cartItemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
+  const cartItemCount = cartItems.reduce((total, item) => total + item.purchaseQuantity, 0);
   const cartTotal = cartItems.reduce(
     (total, item) =>
       total + (item.product ? item.product.unit_price * item.quantity : 0),
@@ -434,16 +466,34 @@ export function CustomerDashboard({
     !cartLoading &&
     cartUpdatingProductId === null;
 
-  const setCartQuantity = async (productId: string, quantity: number) => {
+  const setCartPurchase = async (
+    productId: string,
+    purchaseQuantity: number,
+    purchaseUnit: PurchaseUnit,
+  ) => {
     if (cartUpdatingProductId !== null || cartLoading) return;
 
     const product = products.find((item) => item.product_id === productId);
-    if (quantity > 0 && !product) {
+    if (purchaseQuantity > 0 && !product) {
       setError("This product is no longer available. Remove it from your cart.");
       return;
     }
-    if (quantity > 0 && product && quantity > product.current_stock) {
-      setError(`Only ${product.current_stock} unit(s) of ${product.product_name} are currently available.`);
+
+    const unitsPerBox = purchaseUnit === "box" ? product?.units_per_box ?? 1 : 1;
+    if (purchaseUnit === "box" && unitsPerBox <= 1) {
+      setError("Box purchasing is not configured for this product yet.");
+      return;
+    }
+
+    const baseQuantity = purchaseUnit === "box"
+      ? purchaseQuantity * unitsPerBox
+      : purchaseQuantity;
+
+    if (purchaseQuantity > 0 && product && baseQuantity > product.current_stock) {
+      const available = purchaseUnit === "box"
+        ? Math.floor(product.current_stock / unitsPerBox)
+        : product.current_stock;
+      setError(`Only ${available} ${purchaseUnit === "box" ? "box(es)" : "unit(s)"} of ${product.product_name} are currently available.`);
       return;
     }
 
@@ -451,9 +501,10 @@ export function CustomerDashboard({
     setError(null);
     setNotice(null);
 
-    const { error: updateError } = await supabase.rpc("set_customer_cart_item", {
+    const { error: updateError } = await supabase.rpc("set_customer_cart_item_packaging", {
       p_product_id: productId,
-      p_quantity: quantity,
+      p_purchase_quantity: Math.max(0, purchaseQuantity),
+      p_purchase_unit: purchaseUnit,
     });
 
     if (updateError) {
@@ -464,10 +515,19 @@ export function CustomerDashboard({
 
     setCart((current) => {
       const next = { ...current };
-      if (quantity <= 0) {
+      if (purchaseQuantity <= 0) {
         delete next[productId];
       } else {
-        next[productId] = quantity;
+        next[productId] = baseQuantity;
+      }
+      return next;
+    });
+    setCartPackaging((current) => {
+      const next = { ...current };
+      if (purchaseQuantity <= 0) {
+        delete next[productId];
+      } else {
+        next[productId] = { purchaseUnit, purchaseQuantity, unitsPerBox };
       }
       return next;
     });
@@ -475,12 +535,31 @@ export function CustomerDashboard({
   };
 
   const changeQuantity = (product: ProductWithStock, change: number) => {
-    const nextQuantity = (cart[product.product_id] ?? 0) + change;
-    void setCartQuantity(product.product_id, nextQuantity);
+    const current = cartPackaging[product.product_id] ?? {
+      purchaseUnit: "unit" as PurchaseUnit,
+      purchaseQuantity: cart[product.product_id] ?? 0,
+      unitsPerBox: 1,
+    };
+    void setCartPurchase(
+      product.product_id,
+      current.purchaseQuantity + change,
+      current.purchaseUnit,
+    );
+  };
+
+  const addCatalogSelectionToCart = (product: ProductWithStock) => {
+    const purchaseUnit = catalogPurchaseUnit[product.product_id] ?? "unit";
+    const selectedQuantity = catalogPurchaseQuantity[product.product_id] ?? 1;
+    const existing = cartPackaging[product.product_id];
+    const nextQuantity = existing?.purchaseUnit === purchaseUnit
+      ? existing.purchaseQuantity + selectedQuantity
+      : selectedQuantity;
+    void setCartPurchase(product.product_id, nextQuantity, purchaseUnit);
   };
 
   const removeCartItem = (productId: string) => {
-    void setCartQuantity(productId, 0);
+    const current = cartPackaging[productId];
+    void setCartPurchase(productId, 0, current?.purchaseUnit ?? "unit");
   };
 
   const placeOrder = async (event: FormEvent<HTMLFormElement>) => {
@@ -548,6 +627,7 @@ export function CustomerDashboard({
     setConfirmationOrderNo(orderData?.order_no ?? null);
     setConfirmationFallback(String(data).slice(0, 8).toUpperCase());
     setCart({});
+    setCartPackaging({});
     setConfirmedDetails(false);
     setDeliveryNotes("");
     setView("confirmation");
