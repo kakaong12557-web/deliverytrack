@@ -21,6 +21,9 @@ export type Database = {
           created_at: string
           product_id: string
           quantity: number
+          purchase_unit: string
+          purchase_quantity: number
+          units_per_box_snapshot: number
           updated_at: string
         }
         ComputedFields: never
@@ -30,6 +33,9 @@ export type Database = {
           created_at?: string
           product_id: string
           quantity: number
+          purchase_unit?: string
+          purchase_quantity?: number
+          units_per_box_snapshot?: number
           updated_at?: string
         }
         Update: {
@@ -38,6 +44,9 @@ export type Database = {
           created_at?: string
           product_id?: string
           quantity?: number
+          purchase_unit?: string
+          purchase_quantity?: number
+          units_per_box_snapshot?: number
           updated_at?: string
         }
         Relationships: [
@@ -468,6 +477,9 @@ export type Database = {
           order_id: string
           product_id: string
           quantity: number
+          purchase_unit: string
+          purchase_quantity: number
+          units_per_box_snapshot: number
           subtotal: number | null
           unit_price: number
         }
@@ -478,6 +490,9 @@ export type Database = {
           order_id: string
           product_id: string
           quantity: number
+          purchase_unit?: string
+          purchase_quantity?: number
+          units_per_box_snapshot?: number
           subtotal?: never
           unit_price: number
         }
@@ -487,6 +502,9 @@ export type Database = {
           order_id?: string
           product_id?: string
           quantity?: number
+          purchase_unit?: string
+          purchase_quantity?: number
+          units_per_box_snapshot?: number
           subtotal?: never
           unit_price?: number
         }
@@ -598,6 +616,7 @@ export type Database = {
           reorder_level: number
           status: boolean
           unit_price: number
+          units_per_box: number
           updated_at: string
         }
         ComputedFields: never
@@ -611,6 +630,7 @@ export type Database = {
           reorder_level?: number
           status?: boolean
           unit_price: number
+          units_per_box?: number
           updated_at?: string
         }
         Update: {
@@ -623,6 +643,7 @@ export type Database = {
           reorder_level?: number
           status?: boolean
           unit_price?: number
+          units_per_box?: number
           updated_at?: string
         }
         Relationships: [
@@ -862,6 +883,14 @@ export type Database = {
       }
       set_customer_cart_item: {
         Args: { p_product_id: string; p_quantity: number }
+        Returns: undefined
+      }
+      set_customer_cart_item_packaging: {
+        Args: { p_product_id: string; p_purchase_quantity: number; p_purchase_unit: string }
+        Returns: undefined
+      }
+      set_product_units_per_box: {
+        Args: { p_product_id: string; p_units_per_box: number }
         Returns: undefined
       }
       set_default_customer_address: {
