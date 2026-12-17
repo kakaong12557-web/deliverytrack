@@ -1450,7 +1450,7 @@ export function CustomerDashboard({
             {cartItems.map((item) => (
               <div key={item.productId} className="flex justify-between gap-3 text-sm">
                 <span className="min-w-0 break-words text-muted-foreground">
-                  {item.product?.product_name ?? "Unavailable product"} × {item.quantity}
+                  {item.product?.product_name ?? "Unavailable product"} × {item.purchaseQuantity} {item.purchaseUnit === "box" ? "box(es)" : "unit(s)"}
                 </span>
                 <span className="shrink-0 font-medium">
                   {item.product ? formatCurrency(item.product.unit_price * item.quantity) : "—"}
@@ -1459,7 +1459,7 @@ export function CustomerDashboard({
             ))}
           </div>
           <div className="flex items-center justify-between border-t border-border pt-3">
-            <span className="text-sm font-medium">Total · {cartItemCount} item(s)</span>
+            <span className="text-sm font-medium">Total · {cartItemCount} package item(s)</span>
             <strong className="text-lg tabular-nums">{formatCurrency(cartTotal)}</strong>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
