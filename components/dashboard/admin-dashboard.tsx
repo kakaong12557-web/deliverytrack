@@ -12,6 +12,7 @@ import {
 } from "./product-images";
 import { ProductImageUpload } from "./product-image-upload";
 import { BusinessIntelligenceDashboard } from "./business-intelligence-dashboard";
+import { SupplierProcurement } from "./supplier-procurement";
 import type {
   AppRole,
   Customer,
@@ -49,7 +50,8 @@ type Section =
   | "gps"
   | "customers"
   | "users"
-  | "reports";
+  | "reports"
+  | "procurement";
 
 type ReportStatusBreakdown = {
   status: string;
@@ -235,6 +237,7 @@ const sections: { id: Section; label: string }[] = [
   { id: "users", label: "User management" },
   { id: "orders", label: "Orders" },
   { id: "inventory", label: "Inventory" },
+  { id: "procurement", label: "Supplier & procurement" },
   { id: "deliveries", label: "Delivery tracking" },
   { id: "deliveryHistory", label: "Delivery history" },
   { id: "gps", label: "GPS location records" },
@@ -3173,6 +3176,7 @@ export function AdminDashboard({
     customers: renderCustomers,
     users: renderUsers,
     reports: renderReports,
+    procurement: () => <SupplierProcurement />,
   }[section]();
 
   return (

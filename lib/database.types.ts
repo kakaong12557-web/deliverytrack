@@ -710,6 +710,48 @@ export type Database = {
         ]
       }
     }
+      procurement_orders: {
+        Row: { created_at: string; created_by: string; expected_date: string | null; order_date: string; po_number: number; procurement_order_id: string; received_at: string | null; remarks: string | null; status: string; supplier_id: string; updated_at: string }
+        Insert: { created_at?: string; created_by: string; expected_date?: string | null; order_date?: string; po_number?: number; procurement_order_id?: string; received_at?: string | null; remarks?: string | null; status?: string; supplier_id: string; updated_at?: string }
+        Update: { created_at?: string; created_by?: string; expected_date?: string | null; order_date?: string; po_number?: number; procurement_order_id?: string; received_at?: string | null; remarks?: string | null; status?: string; supplier_id?: string; updated_at?: string }
+        Relationships: [
+          { foreignKeyName: "procurement_orders_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "procurement_orders_supplier_id_fkey"; columns: ["supplier_id"]; isOneToOne: false; referencedRelation: "suppliers"; referencedColumns: ["supplier_id"] },
+        ]
+      }
+      procurement_order_items: {
+        Row: { created_at: string; procurement_order_id: string; procurement_order_item_id: string; product_id: string; quantity_ordered: number; quantity_received: number; unit_cost: number; updated_at: string }
+        Insert: { created_at?: string; procurement_order_id: string; procurement_order_item_id?: string; product_id: string; quantity_ordered: number; quantity_received?: number; unit_cost?: number; updated_at?: string }
+        Update: { created_at?: string; procurement_order_id?: string; procurement_order_item_id?: string; product_id?: string; quantity_ordered?: number; quantity_received?: number; unit_cost?: number; updated_at?: string }
+        Relationships: [
+          { foreignKeyName: "procurement_order_items_procurement_order_id_fkey"; columns: ["procurement_order_id"]; isOneToOne: false; referencedRelation: "procurement_orders"; referencedColumns: ["procurement_order_id"] },
+          { foreignKeyName: "procurement_order_items_product_id_fkey"; columns: ["product_id"]; isOneToOne: false; referencedRelation: "products"; referencedColumns: ["product_id"] },
+        ]
+      }
+      procurement_receipts: {
+        Row: { created_at: string; procurement_order_id: string; procurement_receipt_id: string; received_at: string; received_by: string; remarks: string | null }
+        Insert: { created_at?: string; procurement_order_id: string; procurement_receipt_id?: string; received_at?: string; received_by: string; remarks?: string | null }
+        Update: { created_at?: string; procurement_order_id?: string; procurement_receipt_id?: string; received_at?: string; received_by?: string; remarks?: string | null }
+        Relationships: [
+          { foreignKeyName: "procurement_receipts_procurement_order_id_fkey"; columns: ["procurement_order_id"]; isOneToOne: false; referencedRelation: "procurement_orders"; referencedColumns: ["procurement_order_id"] },
+          { foreignKeyName: "procurement_receipts_received_by_fkey"; columns: ["received_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      procurement_receipt_items: {
+        Row: { created_at: string; procurement_order_item_id: string; procurement_receipt_id: string; procurement_receipt_item_id: string; quantity_received: number; unit_cost: number }
+        Insert: { created_at?: string; procurement_order_item_id: string; procurement_receipt_id: string; procurement_receipt_item_id?: string; quantity_received: number; unit_cost: number }
+        Update: { created_at?: string; procurement_order_item_id?: string; procurement_receipt_id?: string; procurement_receipt_item_id?: string; quantity_received?: number; unit_cost?: number }
+        Relationships: [
+          { foreignKeyName: "procurement_receipt_items_procurement_order_item_id_fkey"; columns: ["procurement_order_item_id"]; isOneToOne: false; referencedRelation: "procurement_order_items"; referencedColumns: ["procurement_order_item_id"] },
+          { foreignKeyName: "procurement_receipt_items_procurement_receipt_id_fkey"; columns: ["procurement_receipt_id"]; isOneToOne: false; referencedRelation: "procurement_receipts"; referencedColumns: ["procurement_receipt_id"] },
+        ]
+      }
+      suppliers: {
+        Row: { address: string | null; contact_number: string | null; contact_person: string | null; created_at: string; email: string | null; notes: string | null; supplier_code: string; supplier_id: string; supplier_name: string; supplier_slot: boolean; updated_at: string }
+        Insert: { address?: string | null; contact_number?: string | null; contact_person?: string | null; created_at?: string; email?: string | null; notes?: string | null; supplier_code?: string; supplier_id?: string; supplier_name: string; supplier_slot?: boolean; updated_at?: string }
+        Update: { address?: string | null; contact_number?: string | null; contact_person?: string | null; created_at?: string; email?: string | null; notes?: string | null; supplier_code?: string; supplier_id?: string; supplier_name?: string; supplier_slot?: boolean; updated_at?: string }
+        Relationships: []
+      }
     Views: {
       [_ in never]: never
     }
@@ -748,6 +790,9 @@ export type Database = {
         }
         Returns: string
       }
+      cancel_procurement_order: { Args: { p_procurement_order_id: string }; Returns: undefined }
+      create_procurement_order: { Args: { p_expected_date?: string | null; p_items?: Json; p_remarks?: string | null }; Returns: string }
+      receive_procurement_order: { Args: { p_items: Json; p_procurement_order_id: string; p_remarks?: string | null }; Returns: string }
       create_customer_order: {
         Args: {
           p_delivery_address: string
